@@ -1,0 +1,159 @@
+{
+  "repo": {
+    "name": {
+      "en-US": "FM-1 Crate"
+    },
+    "description": {
+      "en-US": "FM-1 Crate, from its own maker. The same signed APKs as on GitHub."
+    },
+    "icon": {
+      "en-US": {
+        "name": "/icons/icon.png",
+        "sha256": "82364f4a47ee6673f4cce7d782350d1dcc59dec83d7dcfd09cf406f3da3fdb60",
+        "size": 3270
+      }
+    },
+    "address": "https://toonvank.github.io/fm1-crate/fdroid/repo",
+    "timestamp": 1798039436000,
+    "categories": {
+      "Connectivity": {
+        "name": {
+          "en-US": "Connectivity"
+        }
+      },
+      "Multimedia": {
+        "name": {
+          "en-US": "Multimedia"
+        }
+      }
+    }
+  },
+  "packages": {
+    "com.toonvank.crate": {
+      "metadata": {
+        "added": 1798039436000,
+        "categories": [
+          "Multimedia",
+          "Connectivity"
+        ],
+        "changelog": "https://github.com/toonvank/fm1-crate/blob/main/CHANGELOG.md",
+        "issueTracker": "https://github.com/toonvank/fm1-crate/issues",
+        "lastUpdated": 1798039436000,
+        "license": "GPL-3.0-only",
+        "sourceCode": "https://github.com/toonvank/fm1-crate",
+        "screenshots": {
+          "phone": {
+            "en-US": [
+              {
+                "name": "/com.toonvank.crate/en-US/phoneScreenshots/1.jpg",
+                "sha256": "bfcebcaed6bfb17549cccb97c30dba6944a87aeee6a4b8547e42e9106f42515a",
+                "size": 77647
+              },
+              {
+                "name": "/com.toonvank.crate/en-US/phoneScreenshots/2.jpg",
+                "sha256": "b10f8009f2bc1598a44262db03968338ef1af9327d2fd338c08fdd35cc4259a3",
+                "size": 78295
+              },
+              {
+                "name": "/com.toonvank.crate/en-US/phoneScreenshots/3.jpg",
+                "sha256": "588100763c70e7d4f96f984eb87e931a9f4690981ad0576485bd0d404204c8bd",
+                "size": 56858
+              },
+              {
+                "name": "/com.toonvank.crate/en-US/phoneScreenshots/4.jpg",
+                "sha256": "bf3e44b8369eaf03edc538b1ceb9bb61a63a4f05bf105a19f256e5ce68a4d919",
+                "size": 50219
+              },
+              {
+                "name": "/com.toonvank.crate/en-US/phoneScreenshots/5.jpg",
+                "sha256": "36d58acfce1c0afb653d1722f9416a1b01d4a1ba6db449afe459b233260afbad",
+                "size": 39818
+              },
+              {
+                "name": "/com.toonvank.crate/en-US/phoneScreenshots/6.jpg",
+                "sha256": "2ebe50aa588cc2fcdabd78988af02fdcc633983b64517b11869e9f3e7ecf3972",
+                "size": 30279
+              },
+              {
+                "name": "/com.toonvank.crate/en-US/phoneScreenshots/7.jpg",
+                "sha256": "d97bc6ff9050929e418c0984798bb386c128cf9b7f6e747761073996f950b977",
+                "size": 43460
+              }
+            ]
+          }
+        },
+        "authorName": "toonvank",
+        "name": {
+          "en-US": "FM-1 Crate"
+        },
+        "summary": {
+          "en-US": "Find, try, collect and install community firmwares for the M-VAVE FM-1 synth"
+        },
+        "description": {
+          "en-US": "FM-1 Crate is for owners of the M-VAVE FM-1 pocket synth, and for anyone curious about it. It shows more than 500 community firmwares from The Firmware Hub, with pictures.\n\n* Discover: trending, new, recently updated, hidden gems, and filters you can save\n* Try it: runs the firmware on your phone, with its screen, sound, knobs and keys. No FM-1 needed\n* Wishlist, queue, ratings, notes and a history of what you installed\n* Install over USB, and go back to the official firmware\n* Sync through one file you own, in a place you choose\n* No ads, no analytics, no account needed\n\nInstalling firmware is at your own risk. It has been tested against a simulated FM-1, not yet on a real one.\n\nThe firmwares are made by many different people, each under its own licence, and some are not free software. The app downloads one only when you ask for it. FM-1 Crate is not affiliated with M-VAVE.\n"
+        },
+        "icon": {
+          "en-US": {
+            "name": "/com.toonvank.crate/en-US/icon_6kub9FXo9YlRNP-e97foB_7aizRsjBpdUFFeDKVbM8U=.png",
+            "sha256": "ea4b9bf455e8f5895134ff9ef7b7e807feda8b346c8c1a5d50515e0ca55b33c5",
+            "size": 2667
+          }
+        },
+        "preferredSigner": "9b29ec3be89719d613f961309f372a5635c8e3876c0f9569ece4e405d2f1c3c2"
+      },
+      "versions": {
+        "fff5c4044ed745b5a2e9cc004fa042b2fef6a54fe8ba032f954be4c48f4ef4cc": {
+          "added": 1798039436000,
+          "file": {
+            "name": "/fm1-crate-0.1.0.apk",
+            "sha256": "fff5c4044ed745b5a2e9cc004fa042b2fef6a54fe8ba032f954be4c48f4ef4cc",
+            "size": 10058943
+          },
+          "manifest": {
+            "nativecode": [
+              "arm64-v8a",
+              "x86_64"
+            ],
+            "versionName": "0.1.0",
+            "versionCode": 1,
+            "usesSdk": {
+              "minSdkVersion": 26,
+              "targetSdkVersion": 36
+            },
+            "signer": {
+              "sha256": [
+                "9b29ec3be89719d613f961309f372a5635c8e3876c0f9569ece4e405d2f1c3c2"
+              ]
+            },
+            "usesPermission": [
+              {
+                "name": "android.permission.INTERNET"
+              },
+              {
+                "name": "android.permission.ACCESS_NETWORK_STATE"
+              },
+              {
+                "name": "android.permission.WAKE_LOCK"
+              },
+              {
+                "name": "android.permission.FOREGROUND_SERVICE"
+              },
+              {
+                "name": "android.permission.FOREGROUND_SERVICE_SPECIAL_USE"
+              },
+              {
+                "name": "android.permission.POST_NOTIFICATIONS"
+              },
+              {
+                "name": "android.permission.RECEIVE_BOOT_COMPLETED"
+              },
+              {
+                "name": "com.toonvank.crate.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

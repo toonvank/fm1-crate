@@ -1,0 +1,108 @@
+{
+  "repo": {
+    "timestamp": 1798039436000,
+    "version": 20002,
+    "name": "FM-1 Crate",
+    "icon": "icon.png",
+    "address": "https://toonvank.github.io/fm1-crate/fdroid/repo",
+    "description": "FM-1 Crate, from its own maker. The same signed APKs as on GitHub."
+  },
+  "requests": {
+    "install": [],
+    "uninstall": []
+  },
+  "apps": [
+    {
+      "allowedAPKSigningKeys": [
+        "9b29ec3be89719d613f961309f372a5635c8e3876c0f9569ece4e405d2f1c3c2"
+      ],
+      "authorName": "toonvank",
+      "categories": [
+        "Multimedia",
+        "Connectivity"
+      ],
+      "changelog": "https://github.com/toonvank/fm1-crate/blob/main/CHANGELOG.md",
+      "suggestedVersionCode": "1",
+      "issueTracker": "https://github.com/toonvank/fm1-crate/issues",
+      "license": "GPL-3.0-only",
+      "sourceCode": "https://github.com/toonvank/fm1-crate",
+      "added": 1798039436000,
+      "packageName": "com.toonvank.crate",
+      "lastUpdated": 1798039436000,
+      "localized": {
+        "en-US": {
+          "description": "FM-1 Crate is for owners of the M-VAVE FM-1 pocket synth, and for anyone curious about it. It shows more than 500 community firmwares from The Firmware Hub, with pictures.\n\n* Discover: trending, new, recently updated, hidden gems, and filters you can save\n* Try it: runs the firmware on your phone, with its screen, sound, knobs and keys. No FM-1 needed\n* Wishlist, queue, ratings, notes and a history of what you installed\n* Install over USB, and go back to the official firmware\n* Sync through one file you own, in a place you choose\n* No ads, no analytics, no account needed\n\nInstalling firmware is at your own risk. It has been tested against a simulated FM-1, not yet on a real one.\n\nThe firmwares are made by many different people, each under its own licence, and some are not free software. The app downloads one only when you ask for it. FM-1 Crate is not affiliated with M-VAVE.\n",
+          "icon": "icon_6kub9FXo9YlRNP-e97foB_7aizRsjBpdUFFeDKVbM8U=.png",
+          "name": "FM-1 Crate",
+          "phoneScreenshots": [
+            "1.jpg",
+            "2.jpg",
+            "3.jpg",
+            "4.jpg",
+            "5.jpg",
+            "6.jpg",
+            "7.jpg"
+          ],
+          "summary": "Find, try, collect and install community firmwares for the M-VAVE FM-1 synth",
+          "whatsNew": "First release: discover firmwares with pictures, preview them on the phone, keep a wishlist, queue and collection, and install over USB.\n"
+        }
+      }
+    }
+  ],
+  "packages": {
+    "com.toonvank.crate": [
+      {
+        "added": 1798039436000,
+        "apkName": "fm1-crate-0.1.0.apk",
+        "hash": "fff5c4044ed745b5a2e9cc004fa042b2fef6a54fe8ba032f954be4c48f4ef4cc",
+        "hashType": "sha256",
+        "minSdkVersion": 26,
+        "nativecode": [
+          "arm64-v8a",
+          "x86_64"
+        ],
+        "packageName": "com.toonvank.crate",
+        "sig": "48e8bcb975f693997faf22b4b09db7e8",
+        "signer": "9b29ec3be89719d613f961309f372a5635c8e3876c0f9569ece4e405d2f1c3c2",
+        "size": 10058943,
+        "targetSdkVersion": 36,
+        "uses-permission": [
+          [
+            "android.permission.INTERNET",
+            null
+          ],
+          [
+            "android.permission.ACCESS_NETWORK_STATE",
+            null
+          ],
+          [
+            "android.permission.WAKE_LOCK",
+            null
+          ],
+          [
+            "android.permission.FOREGROUND_SERVICE",
+            null
+          ],
+          [
+            "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
+            null
+          ],
+          [
+            "android.permission.POST_NOTIFICATIONS",
+            null
+          ],
+          [
+            "android.permission.RECEIVE_BOOT_COMPLETED",
+            null
+          ],
+          [
+            "com.toonvank.crate.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
+            null
+          ]
+        ],
+        "versionCode": 1,
+        "versionName": "0.1.0"
+      }
+    ]
+  }
+}
