@@ -1,5 +1,11 @@
 # FM-1 Crate
 
+<p>
+<a href="https://github.com/toonvank/fm1-crate/releases/latest"><img src="docs/badges/apk.png" height="56" alt="Download the APK"></a>
+<a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/toonvank/fm1-crate"><img src="docs/badges/obtainium.png" height="56" alt="Add to Obtainium"></a>
+<a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/toonvank/fm1-crate"><img src="docs/badges/obtainx.png" height="56" alt="Add to ObtainX"></a>
+</p>
+
 A native Android app for finding, trying and installing community firmwares on the **M-VAVE FM-1**, and for keeping track of the ones you like.
 
 <p>
@@ -14,14 +20,8 @@ A native Android app for finding, trying and installing community firmwares on t
 <img src="docs/screenshots/collection.webp" width="24%" alt="The wishlist">
 </p>
 
-<p>
-<a href="https://github.com/toonvank/fm1-crate/releases/latest"><img src="docs/badges/apk.png" height="56" alt="Download the APK"></a>
-<a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/toonvank/fm1-crate"><img src="docs/badges/obtainium.png" height="56" alt="Add to Obtainium"></a>
-<a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/toonvank/fm1-crate"><img src="docs/badges/obtainx.png" height="56" alt="Add to ObtainX"></a>
-</p>
-
 Android 8 or newer, 64-bit. [Obtainium](https://github.com/ImranR98/Obtainium) and [ObtainX](https://github.com/bikram-agarwal/ObtainX) install Crate
-from this page and tell you when there is a new version. Tap their button on your phone, with the app installed. Both buttons use the same link.
+from this page and tell you when there is a new version. Tap their button at the top on your phone, with the app installed. Both buttons use the same link.
 
 > **Early version.** Installing has been tested against a simulated FM-1, not yet on a real one. The install code comes from
 > [FM-1 Conduit](https://github.com/shatteredeagle/fm1-conduit), whose author did test it on hardware. Back up your FM-1 first, and
