@@ -14,7 +14,7 @@
       }
     },
     "address": "https://toonvank.github.io/fm1-crate/fdroid/repo",
-    "timestamp": 1798039436000,
+    "timestamp": 1798047040000,
     "categories": {
       "Connectivity": {
         "name": {
@@ -31,14 +31,14 @@
   "packages": {
     "com.toonvank.crate": {
       "metadata": {
-        "added": 1798039436000,
+        "added": 1798047040000,
         "categories": [
           "Multimedia",
           "Connectivity"
         ],
         "changelog": "https://github.com/toonvank/fm1-crate/blob/main/CHANGELOG.md",
         "issueTracker": "https://github.com/toonvank/fm1-crate/issues",
-        "lastUpdated": 1798039436000,
+        "lastUpdated": 1798047040000,
         "license": "GPL-3.0-only",
         "sourceCode": "https://github.com/toonvank/fm1-crate",
         "screenshots": {
@@ -102,8 +102,59 @@
         "preferredSigner": "9b29ec3be89719d613f961309f372a5635c8e3876c0f9569ece4e405d2f1c3c2"
       },
       "versions": {
+        "4f1ae40d5d1193651786bcc8ec463edac4cc9aad2f95cb2dce2ca870dcabfff2": {
+          "added": 1798047040000,
+          "file": {
+            "name": "/fm1-crate-0.2.0.apk",
+            "sha256": "4f1ae40d5d1193651786bcc8ec463edac4cc9aad2f95cb2dce2ca870dcabfff2",
+            "size": 10128351
+          },
+          "manifest": {
+            "nativecode": [
+              "arm64-v8a",
+              "x86_64"
+            ],
+            "versionName": "0.2.0",
+            "versionCode": 2,
+            "usesSdk": {
+              "minSdkVersion": 26,
+              "targetSdkVersion": 36
+            },
+            "signer": {
+              "sha256": [
+                "9b29ec3be89719d613f961309f372a5635c8e3876c0f9569ece4e405d2f1c3c2"
+              ]
+            },
+            "usesPermission": [
+              {
+                "name": "android.permission.INTERNET"
+              },
+              {
+                "name": "android.permission.ACCESS_NETWORK_STATE"
+              },
+              {
+                "name": "android.permission.WAKE_LOCK"
+              },
+              {
+                "name": "android.permission.FOREGROUND_SERVICE"
+              },
+              {
+                "name": "android.permission.FOREGROUND_SERVICE_SPECIAL_USE"
+              },
+              {
+                "name": "android.permission.POST_NOTIFICATIONS"
+              },
+              {
+                "name": "android.permission.RECEIVE_BOOT_COMPLETED"
+              },
+              {
+                "name": "com.toonvank.crate.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+              }
+            ]
+          }
+        },
         "fff5c4044ed745b5a2e9cc004fa042b2fef6a54fe8ba032f954be4c48f4ef4cc": {
-          "added": 1798039436000,
+          "added": 1798047040000,
           "file": {
             "name": "/fm1-crate-0.1.0.apk",
             "sha256": "fff5c4044ed745b5a2e9cc004fa042b2fef6a54fe8ba032f954be4c48f4ef4cc",
