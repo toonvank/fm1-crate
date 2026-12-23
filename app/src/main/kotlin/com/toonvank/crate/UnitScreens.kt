@@ -48,6 +48,7 @@ fun UnitScreen(vm: CrateViewModel) {
         p is Probe.Silent -> "Connected, but not answering"
         else -> "Not connected"
     }
+    RecordingsSheet(vm)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), Arrangement.spacedBy(14.dp)) {
         Title("My FM-1", status) {
             FilledTonalIconButton(vm::check, enabled = !vm.probing) { if (vm.probing) LoadingIndicator(Modifier.size(24.dp)) else Icon(Icons.Rounded.Refresh, "Check again") }
@@ -79,6 +80,7 @@ fun UnitScreen(vm: CrateViewModel) {
             for (u in vm.updates) Line(vm, u.entry, "${u.from ?: "?"} → ${u.entry.version}") { Button({ vm.install(u.entry) }) { Text("Update") } }
         }
         Section("More")
+        if (vm.recordings.isNotEmpty()) Action(Icons.Rounded.GraphicEq, "Recordings", "${vm.recordings.size} from your previews, to play and share") { vm.showRecordings = true }
         Action(Icons.Rounded.Restore, "Back to the official V15", "M-VAVE's own file, checked byte for byte") { vm.installer.prepareStock() }
         Action(Icons.Rounded.UploadFile, "Install a .fwsc file", "Your own build, or one that is not on the hub") { preview = false; pick.launch(arrayOf("*/*")) }
         if (Emulator.available) Action(Icons.Rounded.PlayArrow, "Try a .fwsc file", "Runs on this phone, without an FM-1") { preview = true; pick.launch(arrayOf("*/*")) }
@@ -102,6 +104,7 @@ fun SettingsScreen(vm: CrateViewModel) {
             IconButton(vm::back) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
             Text("Settings", style = MaterialTheme.typography.headlineMedium)
         }
+        HubPanel(vm)
         Panel {
             Text("Sync between devices", style = MaterialTheme.typography.titleLarge)
             Text("Wishlist, queue, ratings, notes and history are kept in one file you own. Put it in Drive, Nextcloud or a Syncthing folder, then open the same file on your other devices.", style = MaterialTheme.typography.bodyMedium)

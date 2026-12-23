@@ -13,7 +13,7 @@ TAG="${1:-$(gh release view -R $R --json tagName -q .tagName)}"
 [ -x "$KEY/venv/bin/fdroid" ] || { python3 -m venv "$KEY/venv"; "$KEY/venv/bin/pip" install -q fdroidserver==2.4.6; }
 W=$(mktemp -d); FD="$W/fd"; SITE="$W/site"
 
-gh release download "$TAG" -R $R -D "$W/dl"
+gh release download "$TAG" -R $R -D "$W/dl" -p '*.apk' -p SHA256SUMS
 (cd "$W/dl" && sha256sum -c SHA256SUMS)
 
 # Earlier versions stay available.
@@ -30,6 +30,8 @@ cp fastlane/metadata/android/en-US/images/icon.png "$FD/icon.png"
 
 FP=$(keytool -list -v -keystore "$KEY/keystore.p12" -storepass "$(sed -n 's/^keystorepass: //p' "$KEY/config.yml")" 2>/dev/null | sed -n 's/.*SHA256: //p' | head -1 | tr -d ':')
 [ ${#FP} = 64 ]
+# The web version lives on the same branch.
+[ ! -d "$W/old/app" ] || cp -r "$W/old/app" "$SITE/app"
 # Only the public folder is copied: never the key or its password.
 cp -r "$FD/repo" "$SITE/fdroid/repo"
 rm -r "$SITE/fdroid/repo/status"          # build reports, with paths of this computer

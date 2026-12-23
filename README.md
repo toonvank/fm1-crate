@@ -7,7 +7,7 @@
 <a href="https://toonvank.github.io/fm1-crate/"><img src="docs/badges/fdroid.png" height="56" alt="Add to F-Droid"></a>
 </p>
 
-A native Android app for finding, trying and installing community firmwares on the **M-VAVE FM-1**, and for keeping track of the ones you like.
+An app for finding, trying and installing community firmwares on the **M-VAVE FM-1**, and for keeping track of the ones you like.
 
 <p>
 <img src="docs/screenshots/discover.webp" width="24%" alt="Discover: trending and new firmwares with their pictures">
@@ -29,10 +29,21 @@ For F-Droid, Crate has [its own repository](https://toonvank.github.io/fm1-crate
 > [FM-1 Conduit](https://github.com/shatteredeagle/fm1-conduit), whose author did test it on hardware. Back up your FM-1 first, and
 > [tell us](https://github.com/toonvank/fm1-crate/issues) how it went.
 
+## On Android, on a computer, or in the browser
+
+| | Android | Windows, Linux and Mac (from 0.2.0) | Web (from 0.2.0) |
+|---|---|---|---|
+| Discover, filters, Dig, wishlist, queue, ratings, notes | yes | yes | yes |
+| Try a firmware, record it | yes | yes, also with the computer's keys | yes, also with the computer's keys |
+| Install over USB | yes | yes | in Chrome, Edge or Firefox on a computer |
+| Same collection on all devices | one file, by itself | the same file, by itself | save and open it yourself |
+| Your account on The Firmware Hub | yes | yes | no, the hub does not allow it from other pages |
+
 ## What it does
 
 - **Pictures everywhere.** Every firmware in the list has its card.
 - **Try it before you install it.** *Try it* runs the real firmware on your phone, with its screen, sound, knobs and keys. No FM-1 needed.
+- **Record it.** Press *Record* in a preview and play. You get a video of the firmware's screen with clean sound, and a WAV, ready to share. Up to 10 minutes.
 - **Find something new.** Trending, recently updated, new on the hub, hot this week, hidden gems, busy makers. Filter by kind, editor, video,
   ambient, generative, not tried yet and more, and save your own combinations.
 - **Dig.** Flip through firmwares you have not judged yet, like records in a crate.
@@ -61,9 +72,15 @@ Some firmwares are installed from their maker's own page. Crate opens that page 
 In **Settings**, choose *Create the file* and save it in a folder that syncs, such as Drive, Nextcloud or Syncthing. On the next device choose
 *Open it* and pick the same file. Each change is merged by time, so a wish you add on one device and a note you write on another both stay.
 
+## Your account on The Firmware Hub
+
+Optional. In **Settings**, type your email address and then the code the hub mails you. From then on your **favourites** are the same in Crate and on
+[thefirmwarehub.com](https://thefirmwarehub.com). Firmwares you hid there stay out of Dig. A rating goes to the hub only when you press *Send*.
+The wishlist, queue and notes stay in Crate: the hub has no place for them.
+
 ## Privacy
 
-No account, no analytics, no server of ours. The app connects to The Firmware Hub for the list and small pictures, and to GitHub for pictures and firmwares.
+No account needed, no analytics, no server of ours. If you sign in to the hub, your address goes to the hub and its session is kept on your phone only. The app connects to The Firmware Hub for the list and small pictures, and to GitHub for pictures and firmwares.
 
 ## Build it
 
@@ -71,12 +88,19 @@ You need JDK 17, the Android SDK (platform 36) with an NDK, and Rust.
 
 ```sh
 ./build-emu.sh                  # the emulator library, once
-./gradlew :core:test            # protocol, safety rules, collection and sync
+./gradlew :core:jvmTest         # protocol, safety rules, collection and sync
 ./gradlew :app:assembleDebug
 ```
 
 On an Android emulator the debug build connects to a simulated FM-1, so you can go through a whole install without one.
 [SKILLS.md](SKILLS.md) explains the code for contributors and AI assistants.
+
+The web and desktop versions:
+
+```sh
+./build-web-emu.sh && scripts/web.sh      # the web version, in web/build/dist/js/productionExecutable
+cd desktop && npm ci && npm run dist      # the desktop version, in desktop/dist
+```
 
 ## Credits
 

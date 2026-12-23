@@ -2,10 +2,11 @@ package fm1.core
 
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
+import kotlin.concurrent.Volatile
 
 /** Builds a synthetic .fwsc whose markers spell [product]. */
 fun makePackage(product: String, size: Int = 5000, seed: Int = 7): FirmwarePackage {
-    val raw = java.util.Random(seed.toLong()).let { r -> ByteArray(size).also { r.nextBytes(it) } }
+    val raw = kotlin.random.Random(seed).nextBytes(size)
     for (i in 0 until 20) {
         val m = if (i < product.length) (product[i].code + i + 1) and 0xFF else 0x7D
         raw[i * 0x30 + 0x2F] = m.toByte()
@@ -56,8 +57,8 @@ class MockFm1(private val scope: CoroutineScope, private var image: FirmwarePack
     /** When set, the loader answers m-bootloader's 0x12 query with this version; [mbootQueries] counts every 0x12 it received. */
     var mbootVersion: String? = null
     var mbootQueries = 0
-    private fun mbootBody(v: String) = ("MBOOT".toByteArray() + byteArrayOf(1, 1, 0, 0x0F, 0x98.toByte(), 0, 0, 0x10, 0, 0x14, 0x60, 0x85.toByte(), 0) +
-        ByteArray(8) + byteArrayOf(0, 0) + v.toByteArray() + byteArrayOf(0))
+    private fun mbootBody(v: String) = ("MBOOT".encodeToByteArray() + byteArrayOf(1, 1, 0, 0x0F, 0x98.toByte(), 0, 0, 0x10, 0, 0x14, 0x60, 0x85.toByte(), 0) +
+        ByteArray(8) + byteArrayOf(0, 0) + v.encodeToByteArray() + byteArrayOf(0))
     private var nextId = 1
     var normalDesc = DeviceDesc("FM-1", 0x4C4A, 0xC755)
 
@@ -87,7 +88,7 @@ class MockFm1(private val scope: CoroutineScope, private var image: FirmwarePack
             if (unitSilent) continue
             if (Sysex.isUpgrade(msg)) { upgradeCount++; if (step1(e)) { if (installerPackage) { e.dead = true; delay(3000); scope.launch { normalMode() } } else loaderMode(rebootDelay = 1500); return } else continue }
             val f = runCatching { Frame.decode(msg) }.getOrNull() ?: continue
-            if (f.cmd == Cmd.IDENTITY) e.toHost.send(Frame(Cmd.IDENTITY, identity.toByteArray().copyOf(27)).encode())
+            if (f.cmd == Cmd.IDENTITY) e.toHost.send(Frame(Cmd.IDENTITY, identity.encodeToByteArray().copyOf(27)).encode())
         }
     }
 
@@ -108,7 +109,7 @@ class MockFm1(private val scope: CoroutineScope, private var image: FirmwarePack
             val msg = recv(e, 600_000) ?: return
             if (Sysex.isUpgrade(msg)) { loaderUpgradeCount++; break }
             val f = runCatching { Frame.decode(msg) }.getOrNull() ?: continue
-            if (f.cmd == Cmd.IDENTITY) e.toHost.send(Frame(Cmd.IDENTITY, "ota-${image.product}".toByteArray().copyOf(27)).encode())
+            if (f.cmd == Cmd.IDENTITY) e.toHost.send(Frame(Cmd.IDENTITY, "ota-${image.product}".encodeToByteArray().copyOf(27)).encode())
             if (f.cmd == Cmd.MBOOT) { mbootQueries++; mbootVersion?.let { e.toHost.send(Frame(Cmd.MBOOT, mbootBody(it)).encode()) } }
         }
         var reads = 0
@@ -138,7 +139,7 @@ class MockFm1(private val scope: CoroutineScope, private var image: FirmwarePack
             val msg = recv(e, 600_000) ?: return
             if (Sysex.isUpgrade(msg)) { loaderUpgradeCount++; return }
             val f = runCatching { Frame.decode(msg) }.getOrNull() ?: continue
-            if (f.cmd == Cmd.IDENTITY) e.toHost.send(Frame(Cmd.IDENTITY, "ota-${image.product}".toByteArray().copyOf(27)).encode())
+            if (f.cmd == Cmd.IDENTITY) e.toHost.send(Frame(Cmd.IDENTITY, "ota-${image.product}".encodeToByteArray().copyOf(27)).encode())
         }
     }
 
@@ -166,7 +167,7 @@ class MockFm1(private val scope: CoroutineScope, private var image: FirmwarePack
         while (true) {
             val msg = recv(e, 8000) ?: return null
             val f = runCatching { Frame.decode(msg) }.getOrNull() ?: run { rejectedAnswers++; return null }
-            if (f.cmd == Cmd.IDENTITY) { e.toHost.send(Frame(Cmd.IDENTITY, (if (asLoader) "ota-${image.product}" else identity).toByteArray().copyOf(27)).encode()); continue }
+            if (f.cmd == Cmd.IDENTITY) { e.toHost.send(Frame(Cmd.IDENTITY, (if (asLoader) "ota-${image.product}" else identity).encodeToByteArray().copyOf(27)).encode()); continue }
             return f
         }
     }

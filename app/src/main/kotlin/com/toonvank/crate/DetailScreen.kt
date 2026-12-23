@@ -85,6 +85,7 @@ fun DetailScreen(vm: CrateViewModel, id: String) {
             Panel {
                 Text("Your verdict", style = MaterialTheme.typography.titleMedium)
                 Stars(m.rating) { vm.rate(id, it) }
+                HubRating(vm, e)
                 var note by remember(id, m.note) { mutableStateOf(m.note) }
                 OutlinedTextField(
                     note, { note = it.take(2000) }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), placeholder = { Text("Notes, favourite patches, what to try next") },

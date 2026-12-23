@@ -44,7 +44,7 @@ fun InstallScreen(vm: CrateViewModel, f: Flow) {
                 is Flow.Finished -> when (val r = f.result) {
                     is UpdateResult.Success -> Success(vm, e, f, r)
                     is UpdateResult.Failed -> Failed(ins, f, r)
-                    is UpdateResult.Refused -> { for (p in r.problems) Note(p); Button(ins::dismiss) { Text("Close") } }
+                    is UpdateResult.Refused -> { if (f.onStock) Text("Your FM-1 is on the official V15", style = MaterialTheme.typography.titleLarge); for (p in r.problems) Note(p); if (f.onStock) Button(ins::retry) { Text("Try again") }; Button(ins::dismiss) { Text("Close") } }
                     is UpdateResult.DryRunOk -> Button(ins::dismiss) { Text("Close") }
                 }
                 is Flow.Error -> { Panel(color = MaterialTheme.colorScheme.errorContainer) { Text(f.message) }; Button(ins::dismiss) { Text("Close") } }
@@ -79,16 +79,7 @@ private fun Confirm(ins: Installer, f: Flow.Confirm) {
 @Composable
 private fun Running(f: Flow.Running) {
     if (f.hops > 1) Text("Step ${f.hop} of ${f.hops}: ${if (f.hop == 1) "official V15" else f.target.title}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-    // One bar for the whole install: sending counts for a third of each write.
-    val part = when (f.phase) {
-        Phase.CHECKING -> 0f
-        Phase.STAGING -> (f.frac ?: 0f) * .33f
-        Phase.WAIT_LOADER -> .33f
-        Phase.WRITING -> .36f + (f.frac ?: 0f) * .58f
-        Phase.WAIT_RETURN -> .95f
-        else -> 1f
-    }
-    val all = (f.hop - 1 + part) / f.hops
+    val all = f.all
     Text("${(all * 100).toInt()}%", style = MaterialTheme.typography.displaySmall)
     LinearWavyProgressIndicator({ all }, Modifier.fillMaxWidth())
     Text(f.text, textAlign = TextAlign.Center)

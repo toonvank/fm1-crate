@@ -60,9 +60,10 @@ fun PreviewScreen(vm: CrateViewModel, s: Screen.Preview) {
         try {
             if (isActive) emu = x
             while (true) { delay(500); x.failed?.let { error = it } }
-        } finally { emu = null; x.close() }
+        } finally { vm.stopRecording(); emu = null; x.close() }
     }
-    LifecycleResumeEffect(emu) { emu?.paused = false; onPauseOrDispose { emu?.paused = true } }
+    LifecycleResumeEffect(emu) { emu?.paused = false; onPauseOrDispose { vm.stopRecording(); emu?.paused = true } }
+    RecordingsSheet(vm)
     Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(vm::back) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
@@ -85,6 +86,7 @@ fun PreviewScreen(vm: CrateViewModel, s: Screen.Preview) {
           }
         }
         emu?.let { x ->
+            RecordBar(vm, x, s.title, e?.author ?: "")
             var leds by remember(x) { mutableStateOf(FloatArray(41)) }
             LaunchedEffect(x) { while (true) { val b = FloatArray(41); x.leds(b); if (!b.contentEquals(leds)) leds = b; delay(50) } }
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { for ((n, id) in KNOBS) Knob(x, n, id) }

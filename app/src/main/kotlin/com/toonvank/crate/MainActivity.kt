@@ -24,6 +24,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import fm1.core.Flow
 
 class MainActivity : ComponentActivity() {
     private val vm: CrateViewModel by viewModels()
@@ -58,7 +59,7 @@ fun Root(vm: CrateViewModel) {
     LaunchedEffect(vm.message) { vm.message?.let { snack.showSnackbar(it); vm.message = null } }
     // Asked for when there is something to show: the progress of an install.
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    val confirming = vm.installer.flow is Flow.Confirm
+    val confirming = vm.flow is Flow.Confirm
     LaunchedEffect(confirming) { if (confirming && Build.VERSION.SDK_INT >= 33) ask.launch(Manifest.permission.POST_NOTIFICATIONS) }
     BackHandler(vm.stack.isEmpty() && vm.tab != Tab.DISCOVER) { vm.tab = Tab.DISCOVER }
     BackHandler(vm.stack.isNotEmpty()) { vm.back() }
@@ -90,6 +91,6 @@ fun Root(vm: CrateViewModel) {
             }
         }
         Box(Modifier.fillMaxSize().navigationBarsPadding(), Alignment.BottomCenter) { SnackbarHost(snack) }
-        vm.installer.flow?.let { InstallScreen(vm, it) }
+        vm.flow?.let { InstallScreen(vm, it) }
     }
 }

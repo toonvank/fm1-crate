@@ -10,11 +10,14 @@ It is not affiliated with M-VAVE, The Firmware Hub or any firmware maker.
 - **fm1-emu** (c) 2026 Joakim Eriksson, MIT, https://github.com/joakimeriksson/fm1-emu, commit `e8efd2a`.
   Compiled into the app for the previews (`third_party/MIT-fm1-emu.txt`).
 - **Space Grotesk** (c) 2020 The Space Grotesk Project Authors, SIL OFL 1.1 (`third_party/OFL-SpaceGrotesk.txt`).
-- **Libraries:** AndroidX, Material 3, Kotlin, kotlinx, Coil and OkHttp, Apache-2.0. The jni crate, MIT / Apache-2.0.
+  The web and desktop versions contain its WebAssembly build and its `worklet.js`, unchanged.
+- **Libraries:** AndroidX, Material 3, Kotlin, kotlinx, Compose (JetBrains), Coil and OkHttp, Apache-2.0. The jni crate, MIT / Apache-2.0.
+  The desktop version contains Electron (MIT) and Chromium (BSD and others, see `LICENSES.chromium.html` next to the program).
 
 Read while the app runs, not part of it:
 
 - **Firmware list: The Firmware Hub – https://thefirmwarehub.com**, CC BY 4.0. Filtered and sorted by this app, read at most once a day.
 - Card texts and pictures belong to the makers of the firmwares. The screenshots in `docs/` show some of them.
-- Firmware packages come from their makers' releases, each under its own licence. The official V15 is (c) M-VAVE, Apache-2.0,
+- Firmware packages come from their makers' releases, each under its own licence. A browser may not download those, so the web version reads
+  the copies The Firmware Hub keeps for web pages. The official V15 is (c) M-VAVE, Apache-2.0,
   from https://github.com/m-vave/fm1_open.

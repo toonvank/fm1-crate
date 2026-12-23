@@ -26,6 +26,8 @@ class EmuSession(pkg: ByteArray, newChip: Boolean, mhz: Int) {
     private var h = Emulator.create(pkg, newChip, mhz)
     private val stop = AtomicBoolean(false)
     @Volatile var paused = false
+    /** Gets every block of sound and every new picture while it is set. */
+    @Volatile var recorder: Recorder? = null
     /** Share of real time one block takes: under 1 it keeps up. */
     @Volatile var load = 0f; private set
     @Volatile var failed: String? = null; private set
@@ -48,6 +50,7 @@ class EmuSession(pkg: ByteArray, newChip: Boolean, mhz: Int) {
                 val t = System.nanoTime()
                 if (Emulator.render(h, buf, BLOCK) < 0) { failed = Emulator.error(h) ?: "The firmware stopped"; break }
                 load += ((System.nanoTime() - t) / (BLOCK * 1e9f / RATE) - load) * 0.02f
+                recorder?.block(buf) { px, seen -> Emulator.screen(h, px, seen) }
                 if (track.write(buf, 0, buf.size) < 0) { failed = "No sound output"; break }
             }
         } finally { runCatching { track.stop() }; track.release() }

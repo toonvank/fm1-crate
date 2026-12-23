@@ -41,6 +41,10 @@ sealed interface Screen {
 @Serializable
 data class SavedFilter(val name: String, val sort: String, val kind: String?, val traits: List<String>)
 
+/** What the screens know about the hub account. [scores] and [ratings] are only read while signed in. */
+data class HubState(val email: String? = null, val codeSentTo: String? = null, val state: String? = null, val busy: Boolean = false,
+    val ratings: Map<String, Int> = emptyMap(), val scores: Map<String, HubScore> = emptyMap())
+
 class CrateViewModel(private val app: Application) : AndroidViewModel(app) {
     private val disk = Dispatchers.IO.limitedParallelism(1)
     private val prefs = app.prefs()
@@ -78,7 +82,7 @@ class CrateViewModel(private val app: Application) : AndroidViewModel(app) {
     val queue by derivedStateOf { lib.queue.mapNotNull { byId[it] } }
     val updates by derivedStateOf { catalog?.let { lib.updates(it) } ?: emptyList() }
     private fun now() = System.currentTimeMillis()
-    private fun edit(f: (Library) -> Library) { val n = f(lib); if (n == lib) return; keep(n); syncSoon() }
+    private fun edit(f: (Library) -> Library) { val n = f(lib); if (n == lib) return; val favs = n.ids { it.fav } != lib.ids { it.fav }; keep(n); syncSoon(); if (favs) hubSoon() }
     private fun keep(n: Library) { lib = n; viewModelScope.launch(disk) { libStore.save(n) } }
     fun toggleWish(id: String) = edit { it.flag(id, "wish", !it.mark(id).wish, now()) }
     /** Text shared to the app: put the firmwares it links to on the wishlist. Waits for the list when the app has just started. */
@@ -89,7 +93,7 @@ class CrateViewModel(private val app: Application) : AndroidViewModel(app) {
         if (ids.size == 1) open(Screen.Detail(ids[0])) else if (ids.isNotEmpty()) { stack.clear(); tab = Tab.SHELF }
         message = when (ids.size) { 0 -> "No firmware from the hub in that text"; 1 -> "On your wishlist"; else -> "${ids.size} firmwares on your wishlist" }
     }
-    fun toggleFav(id: String) = edit { it.flag(id, "fav", !it.mark(id).fav, now()) }
+    fun toggleFav(id: String) = edit { val on = !it.mark(id).fav; it.flag(id, "fav", on, now()).let { l -> if (on) l.flag(id, "skip", false, now()) else l } }
     fun toggleTried(id: String) = edit { it.flag(id, "tried", !it.mark(id).tried, now()) }
     fun skip(id: String) = edit { it.flag(id, "skip", true, now()) }
     fun unskipAll() = edit { l -> l.ids { it.skipped }.fold(l) { a, id -> a.flag(id, "skip", false, now()) } }
@@ -119,6 +123,91 @@ class CrateViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---- the account on The Firmware Hub ----
+    private val hubApi = HubApi(session = prefs.getString("hub_session", null)) { prefs.edit().putString("hub_session", it).apply() }
+    var hub by mutableStateOf(HubState(email = prefs.getString("hub_email", null))); private set
+    private val hubLock = Mutex()
+    private var hubJob: Job? = null
+    private fun known(k: String) = prefs.getStringSet(k, null)?.toSet() ?: emptySet()
+    private fun hubDo(work: suspend () -> Unit) = viewModelScope.launch {
+        hubLock.withLock {
+            hub = hub.copy(busy = true, state = null)
+            runCatching { work() }.onFailure { hub = hub.copy(state = if (it is java.io.IOException) "The hub could not be reached" else it.message ?: "That did not work") }
+            hub = hub.copy(busy = false)
+        }
+    }
+    fun hubRequest(mail: String, news: Boolean) = hubDo { withContext(Dispatchers.IO) { hubApi.requestCode(mail, news) }; hub = hub.copy(codeSentTo = mail) }
+    fun hubRestart() { hub = hub.copy(codeSentTo = null, state = null) }
+    fun hubSignIn(code: String) = hubDo {
+        val mail = hub.codeSentTo ?: return@hubDo
+        val r = withContext(Dispatchers.IO) { hubApi.signIn(mail, code) }
+        val u = r.user ?: error("The hub did not sign you in")
+        if (hubApi.session == null) error("The hub did not start a session")
+        // What an earlier account held says nothing about this one.
+        prefs.edit().putString("hub_email", u.email).remove("hub_favs").remove("hub_hidden").apply()
+        hub = hub.copy(email = u.email, codeSentTo = null)
+        hubExchange(withContext(Dispatchers.IO) { hubApi.me() })
+    }
+    fun hubSignOut() = hubDo { withContext(Dispatchers.IO) { runCatching { hubApi.signOut() } }; hubForget(null) }
+    private fun hubForget(why: String?) {
+        hubApi.session = null
+        prefs.edit().remove("hub_session").remove("hub_email").remove("hub_favs").remove("hub_hidden").apply(); hub = HubState(state = why)
+    }
+    private fun hubSoon() { if (hub.email != null) { hubJob?.cancel(); hubJob = viewModelScope.launch { delay(3000); hubSync() } } }
+    fun hubSync() { if (hub.email != null) hubDo { hubExchange(withContext(Dispatchers.IO) { hubApi.me() }) } }
+    private suspend fun hubExchange(first: HubReply) {
+        val u = first.user ?: return hubForget("The hub signed you out. Sign in again to keep syncing.")
+        val hidden = u.hidden.fm1Ids()
+        val plan = HubPlan.favs(known("hub_favs"), lib.ids { it.fav }.toSet(), u.favs.fm1Ids())
+        val after = withContext(Dispatchers.IO) {
+            var l = u
+            if (plan.push.isNotEmpty()) l = hubApi.addFavs(plan.push).user ?: l
+            for (id in plan.drop) l = hubApi.removeFav(id).user ?: l
+            l
+        }
+        val n = lib.fromHub(plan, hidden - known("hub_hidden"), u.ratings, now())
+        if (n != lib) { keep(n); syncSoon() }
+        // What the hub took is the new common ground; what it refused is not, and must not count as removed there.
+        prefs.edit().putStringSet("hub_favs", after.favs.fm1Ids()).putStringSet("hub_hidden", hidden).apply()
+        hub = hub.copy(ratings = after.ratings, scores = first.scores, state = "Synced " + java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date()))
+    }
+    fun hubRate(e: CatalogEntry, stars: Int, line: String, public: Boolean) = hubDo {
+        val r = withContext(Dispatchers.IO) { hubApi.rate(e.id, stars, line, public) }
+        hub = hub.copy(ratings = r.user?.ratings ?: hub.ratings, scores = r.scores.ifEmpty { hub.scores }); message = "Your rating is on the hub"
+    }.invokeOnCompletion { hub.state?.let { s -> if (!s.startsWith("Synced")) message = s } }
+
+    // ---- recordings of previews ----
+    private val recDir = File(app.filesDir, "recordings")
+    var recorder by mutableStateOf<Recorder?>(null); private set
+    var savingRecording by mutableStateOf(false); private set
+    var recordings by mutableStateOf(emptyList<Recording>()); private set
+    var showRecordings by mutableStateOf(false)
+    private var recorded: EmuSession? = null
+    init {
+        viewModelScope.launch {
+            recordings = withContext(Dispatchers.IO) { recDir.listFiles { f -> f.extension == "part" }?.forEach { it.delete() }; Recording.all(recDir) }
+        }
+    }
+    fun record(x: EmuSession, title: String, maker: String) {
+        if (recorder != null || savingRecording) return
+        if (app.filesDir.usableSpace < 300_000_000) { message = "Too little free space to record"; return }
+        val at = java.text.SimpleDateFormat("yyyy-MM-dd HH.mm.ss", java.util.Locale.US).format(java.util.Date())
+        val r = Recorder(recDir, title.replace(Regex("[^\\p{L}\\p{N} ._-]"), "").trim(' ', '.').take(60).ifEmpty { "FM-1" } + " " + at, title, maker) { error ->
+            val all = Recording.all(recDir)
+            viewModelScope.launch { recorder = null; recorded?.recorder = null; recorded = null; savingRecording = false; recordings = all; if (error != null) message = error else if (stack.lastOrNull() is Screen.Preview) showRecordings = true else message = "Recording saved, see My FM-1" }
+        }
+        recorder = r; recorded = x; x.recorder = r
+    }
+    fun stopRecording() {
+        val r = recorder ?: return
+        recorded?.recorder = null; recorded = null; recorder = null; savingRecording = true; r.finish()
+    }
+    fun deleteRecording(r: Recording) = viewModelScope.launch { recordings = withContext(Dispatchers.IO) { r.wav.delete(); r.video?.delete(); Recording.all(recDir) } }
+    fun saveRecording(f: File, to: Uri) = viewModelScope.launch {
+        val ok = withContext(Dispatchers.IO) { runCatching { app.contentResolver.openOutputStream(to, "wt")!!.use { o -> f.inputStream().use { it.copyTo(o) } } }.isSuccess }
+        message = if (ok) "Saved" else "That could not be saved there"
+    }
+
     // ---- packages on the phone ----
     var stored by mutableStateOf(emptySet<String>()); private set
     val downloads = mutableStateMapOf<String, Float>()
@@ -145,7 +234,9 @@ class CrateViewModel(private val app: Application) : AndroidViewModel(app) {
     fun chip(v: Boolean?) { newChip = v; prefs.edit().putString("chip", when (v) { true -> "new"; false -> "old"; null -> null }).apply() }
     private val midi = MidiTransport(app)
     private val sim = Simulated.transport(AppScope.scope)
-    val installer = Installer(app, sim ?: midi, packages, { catalog }, { newChip }, { Simulated.expect(it) }) { r -> edit { it.installed(r) }; rescan() }
+    private val host = PhoneHost(app, packages, { catalog }, { Simulated.expect(it) }) { r -> edit { it.installed(r) }; rescan() }
+    val installer = Installer(AppScope.scope, sim ?: midi, phoneJournal(app), host, { catalog }, { newChip }, ::now)
+    val flow get() = host.flow
     var probe by mutableStateOf<Probe?>(null); private set
     var probing by mutableStateOf(false); private set
     fun check() {
@@ -163,14 +254,14 @@ class CrateViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun install(e: CatalogEntry) {
         val src = e.packageSource ?: return
-        installer.prepare(Target(e.name, e.id, e.version, e.chip, true)) { p -> packages.download(src, e.sha256!!, e.size, p) }
+        installer.prepare(Target(e.name, e.id, e.version, e.chip, true)) { p -> withContext(Dispatchers.IO) { packages.download(src, e.sha256!!, e.size, p).readBytes() } }
     }
     fun openFile(u: Uri, preview: Boolean) = viewModelScope.launch {
         withContext(Dispatchers.IO) { runCatching { packages.import(app.contentResolver.openInputStream(u)!!.use { s -> s.readBytes().also { require(it.size <= MAX_FIRMWARE_BYTES) { "too large" } } }) } }
             .onSuccess { (f, p) ->
                 rescan()
                 val e = catalog?.fm1?.firstOrNull { it.sha256 == p.sha256 }; val name = e?.name ?: p.product
-                if (preview) open(Screen.Preview(name, p.sha256, e?.id)) else installer.prepare(Target(name, e?.id, e?.version, e?.chip ?: "any", e != null)) { f }
+                if (preview) open(Screen.Preview(name, p.sha256, e?.id)) else installer.prepare(Target(name, e?.id, e?.version, e?.chip ?: "any", e != null)) { withContext(Dispatchers.IO) { f.readBytes() } }
             }.onFailure { message = "That is not an FM-1 firmware (.fwsc)" }
     }
     fun preview(e: CatalogEntry) = fetch(e) { open(Screen.Preview(e.name, e.sha256!!, e.id)) }
@@ -186,9 +277,9 @@ class CrateViewModel(private val app: Application) : AndroidViewModel(app) {
     fun back() { stack.removeLastOrNull() }
 
     init {
-        loadCatalog(); rescan(); syncNow()
+        loadCatalog(); rescan(); syncNow(); hubSync()
         viewModelScope.launch { midi.devices.map { l -> l.map { it.second }.filter { it.looksLikeFm1() }.map { it.id } }.distinctUntilChanged().collect { ids ->
-            if (installer.flow is Flow.Running || sim != null) return@collect
+            if (flow is Flow.Running || sim != null) return@collect
             if (ids.isEmpty()) probe = null else { delay(700); check() }
         } }
         if (sim != null) viewModelScope.launch { delay(1500); check() }

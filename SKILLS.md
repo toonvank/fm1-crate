@@ -9,7 +9,7 @@ description: Work on FM-1 Crate, the native Android app that browses, previews a
 
 | Path | What |
 |---|---|
-| `core/` | Pure Kotlin, no Android. Everything that can be tested without a phone |
+| `core/` | Pure Kotlin for JVM and JavaScript (`commonMain`), files and HTTP in `jvmMain`. Everything that can be tested without a phone |
 | `core/…/UpdateSession.kt`, `Switcher.kt` | Writing firmware: two steps per write, and custom → V15 → custom |
 | `core/…/Preflight.kt` | What blocks an install and what only warns |
 | `core/…/Catalog.kt` | The hub's list, and verified downloads |
@@ -18,8 +18,12 @@ description: Work on FM-1 Crate, the native Android app that browses, previews a
 | `core/src/sim/` | A simulated FM-1, for tests and for debug builds on an Android emulator |
 | `emu/` | Rust: fm1-emu behind a small JNI API |
 | `app/…/CrateViewModel.kt` | All state |
-| `app/…/Installer.kt` | The install flow as states: Preparing, Confirm, Running, Finished |
+| `app/…/Installer.kt` | The phone's side of an install: storage, wake lock, notification |
 | `app/…/*Screen*.kt` | Compose screens, Material 3 Expressive |
+
+| `core/…/Install.kt` | The whole install as states, for every platform. The app side is an `InstallHost` |
+| `web/` | The web version: Kotlin with Compose HTML. `State.kt` has all state, `WebMidi.kt` the port |
+| `desktop/` | Electron around the web version. `main.js` does what a page may not: GitHub, the hub's account, the sync file |
 
 ## Rules that protect someone's synth
 
@@ -42,6 +46,17 @@ description: Work on FM-1 Crate, the native Android app that browses, previews a
 Each field of each firmware is a value with a time. The newest wins, and a removal is an empty value, so it survives a merge.
 Merging must give the same result in any order. A sync file that cannot be read is never overwritten.
 
+## The hub account
+
+`HubAccount.kt` uses the hub page's own `/api/`. It is not documented for apps and can change: fail softly, and never sign someone out on a server error.
+Favourites are compared with what both sides held after the last sync. Hidden firmwares only come in: passing on one in Dig must not hide it on the website.
+Never send ratings or notes without a press on Send. The hub removes ratings that are not given by people.
+
+## Recording
+
+`Recorder.kt` gets samples and pictures from the emulator's audio thread, which must never wait for it. Times are sample counts, not clocks.
+If the phone's video encoder fails, the WAV is still kept. Leaving the preview or the app ends the recording.
+
 ## Preview
 
 The audio thread owns the emulated machine and paces it. Input and the picture have their own locks, so the UI never waits for it.
@@ -50,15 +65,15 @@ The audio thread owns the emulated machine and paces it. Input and the picture h
 ## Check a change
 
 ```sh
-./gradlew :core:test
-FM1_TEST_CATALOG=/path/to/catalog.json ./gradlew :core:test   # also against the real list
+./gradlew :core:jvmTest :core:jsNodeTest
+FM1_TEST_CATALOG=/path/to/catalog.json ./gradlew :core:jvmTest   # also against the real list
 ./gradlew :app:assembleDebug                                  # then try it on an emulator
 ```
 
 ## Release
 
 1. Raise `versionCode` and `versionName` in `app/build.gradle.kts`, and add to `CHANGELOG.md`.
-2. `./build-emu.sh && ./gradlew :core:test :app:assembleRelease`. The signing key is outside the repository, named in `signing.properties`.
+2. `./build-emu.sh && ./gradlew :core:jvmTest :app:assembleRelease`. The signing key is outside the repository, named in `signing.properties`.
 3. Start the release APK once: it is minified, the debug build is not.
 4. Tag `vX.Y.Z`, push it, and attach the APK and its `SHA256SUMS` to the GitHub release.
 5. Say what was tested on a real FM-1 and what was not.
@@ -67,3 +82,16 @@ FM1_TEST_CATALOG=/path/to/catalog.json ./gradlew :core:test   # also against the
 
 After a release: `scripts/fdroid-repo.sh` builds the repository in a temporary folder, `scripts/fdroid-repo.sh --push` also puts it on `gh-pages`.
 Its key is in `~/.config/fm1-crate/fdroid` and is another one than the APK's. Never commit either.
+
+## The web and desktop versions
+
+`./build-web-emu.sh` once, then `scripts/web.sh` builds, and `scripts/web.sh --push` puts it online. `cd desktop && npm ci && npm run dist` makes the desktop files.
+
+- In Kotlin/JS, never read a field straight from a suspend call that returns `dynamic`: it does not wait. Give it a type first.
+- Closing a MIDI port takes time. `WebMidi` waits for it before it opens one again.
+- Test an install with a port of your own that answers like an FM-1. Playwright's `grantPermissions` for MIDI makes Chromium close the page: allow it in the profile.
+- A page cannot reach GitHub's downloads or the hub's accounts, so it uses the hub's copies and has no sign-in.
+
+The Desktop workflow builds for Windows, Linux and macOS and starts each once. Run it by hand to only try. On a tag `vX.Y.Z` it also adds the files and
+`SHA256SUMS-desktop` to that GitHub release, or to a new draft when there is none. The version in `desktop/package.json` and `app/build.gradle.kts` must be the tag's.
+The APK is not made there: its key stays on the maker's computer.
