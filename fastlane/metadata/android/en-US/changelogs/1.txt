@@ -1,0 +1,1 @@
+First release: discover firmwares with pictures, preview them on the phone, keep a wishlist, queue and collection, and install over USB.
