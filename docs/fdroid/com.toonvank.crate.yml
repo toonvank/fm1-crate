@@ -1,0 +1,9 @@
+Categories:
+  - Multimedia
+  - Connectivity
+License: GPL-3.0-only
+AuthorName: toonvank
+SourceCode: https://github.com/toonvank/fm1-crate
+IssueTracker: https://github.com/toonvank/fm1-crate/issues
+Changelog: https://github.com/toonvank/fm1-crate/blob/main/CHANGELOG.md
+AllowedAPKSigningKeys: 9b29ec3be89719d613f961309f372a5635c8e3876c0f9569ece4e405d2f1c3c2

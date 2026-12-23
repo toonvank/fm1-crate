@@ -62,3 +62,8 @@ FM1_TEST_CATALOG=/path/to/catalog.json ./gradlew :core:test   # also against the
 3. Start the release APK once: it is minified, the debug build is not.
 4. Tag `vX.Y.Z`, push it, and attach the APK and its `SHA256SUMS` to the GitHub release.
 5. Say what was tested on a real FM-1 and what was not.
+
+## Our F-Droid repository
+
+After a release: `scripts/fdroid-repo.sh` builds the repository in a temporary folder, `scripts/fdroid-repo.sh --push` also puts it on `gh-pages`.
+Its key is in `~/.config/fm1-crate/fdroid` and is another one than the APK's. Never commit either.
