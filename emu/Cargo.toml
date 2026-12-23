@@ -1,0 +1,22 @@
+[package]
+name = "crate-emu"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+description = "The FM-1 emulator (joakimeriksson/fm1-emu, MIT) as a JNI library for FM-1 Crate"
+
+[lib]
+name = "crate_emu"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+fm1-core = { git = "https://github.com/joakimeriksson/fm1-emu", rev = "e8efd2af90113f96818f20a825807b8f816643ed" }
+fm1-soc = { git = "https://github.com/joakimeriksson/fm1-emu", rev = "e8efd2af90113f96818f20a825807b8f816643ed" }
+jni = { version = "0.21", default-features = false }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+panic = "unwind"
