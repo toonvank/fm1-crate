@@ -7,6 +7,8 @@
 <a href="https://toonvank.github.io/fm1-crate/"><img src="docs/badges/fdroid.png" height="56" alt="Add to F-Droid"></a>
 </p>
 
+**[Open it in your browser](https://toonvank.github.io/fm1-crate/app/)**, or get it for Android, Windows or Linux.
+
 An app for finding, trying and installing community firmwares on the **M-VAVE FM-1**, and for keeping track of the ones you like.
 
 <p>
@@ -31,7 +33,7 @@ For F-Droid, Crate has [its own repository](https://toonvank.github.io/fm1-crate
 
 ## On Android, on a computer, or in the browser
 
-| | Android | Windows, Linux and Mac (from 0.2.0) | Web (from 0.2.0) |
+| | Android | [Windows and Linux](https://github.com/toonvank/fm1-crate/releases/latest) | [Web](https://toonvank.github.io/fm1-crate/app/) |
 |---|---|---|---|
 | Discover, filters, Dig, wishlist, queue, ratings, notes | yes | yes | yes |
 | Try a firmware, record it | yes | yes, also with the computer's keys | yes, also with the computer's keys |

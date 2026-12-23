@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.2.0
+## 0.2.0 (23 December 2026)
 
-A web version and a desktop version for Windows, Linux and Mac. They look the same and do what the Android app does: discover, preview, record, keep a
+A web version and a desktop version for Windows and Linux. They look the same and do what the Android app does: discover, preview, record, keep a
 collection, and install over USB. The rules that keep an FM-1 safe are the same code on all of them.
 
 An install that goes through the official V15 now tries again when the FM-1 is slow to answer after its restart.
