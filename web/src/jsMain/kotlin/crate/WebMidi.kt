@@ -23,6 +23,15 @@ class WebMidi : Transport {
     /** A port closes in its own time. Opening it again before that is done would leave the new link deaf. */
     private var closing: Promise<Any?>? = null
 
+    /** USB names that proved to be an FM-1, by an install or because the user pointed at it. */
+    private var names: Set<String> = Prefs["fm1names"]?.split('\n')?.filter { it.isNotEmpty() }?.toSet() ?: emptySet()
+    override fun learned(d: DeviceDesc) {
+        val n = ports.values.firstOrNull { it.desc.id == d.id }?.let { it.output.name as String? } ?: d.name
+        if (n.isEmpty() || n in names) return
+        names = names + n; Prefs["fm1names"] = names.joinToString("\n")
+        if (access != null) scan()
+    }
+
     /** Whether the user allowed it before, so nothing has to be asked. */
     suspend fun remembered(): Boolean = supported && (onDesktop || runCatching {
         val q: Any = dyn(window.navigator.asDynamic().permissions.query(js("({name:'midi',sysex:true})")))
@@ -51,7 +60,9 @@ class WebMidi : Transport {
             val i = ins.firstOrNull { it.name == o.name } ?: ins.firstOrNull { base(it.name) == base(o.name) } ?: continue
             ins.remove(i)
             val key = "${o.id}|${i.id}|${o.name}"
-            next[key] = ports[key] ?: Port(DeviceDesc((o.name as String?) ?: "?", id = ++nextId), i, o)
+            val name = ((o.name as String?) ?: "?").let { if (it in names) "FM-1 ($it)" else it }
+            val had = ports[key]
+            next[key] = if (had == null) Port(DeviceDesc(name, id = ++nextId), i, o) else if (had.desc.name == name) had else Port(had.desc.copy(name = name), had.input, had.output)
         }
         for ((k, p) in ports) if (k !in next) links.remove(p.desc.id)?.markLost()
         ports = next

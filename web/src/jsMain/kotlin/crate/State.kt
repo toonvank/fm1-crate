@@ -251,6 +251,19 @@ object Crate {
     var probe by mutableStateOf<Probe?>(null); private set
     var probing by mutableStateOf(false); private set
     var midiOn by mutableStateOf(false); private set
+    /** Connected MIDI devices we do not take for an FM-1. */
+    var others by mutableStateOf(emptyList<DeviceDesc>()); private set
+    /** The user says [d] is the FM-1. Believed only if it answers as one. */
+    fun thisIsMine(d: DeviceDesc) = act {
+        if (probing || installer.busy) return@act
+        probing = true
+        var yes = false
+        try {
+            if (!claim()) { say("Crate is busy with the FM-1 in another tab"); return@act }
+            yes = answersAsFm1(midi, d.id)
+        } finally { probing = false; if (flow == null) { release?.invoke(); release = null } }
+        if (yes) midi.learned(d) else say("${d.name} does not answer as an FM-1")
+    }
     fun check() = act {
         if (probing || installer.busy) return@act
         probing = true
@@ -286,6 +299,7 @@ object Crate {
             }
             if (midi.remembered()) runCatching { midi.connect(); midiOn = true }.onFailure { console.warn("MIDI: ${it.message}") }
             midi.devices.collectLatest { l ->
+                others = l.filter { !it.looksLikeFm1() }
                 if (flow is Flow.Running) return@collectLatest
                 if (l.none { it.looksLikeFm1() }) probe = if (midiOn) Probe.NotFound else null else { delay(700); check() }
             }

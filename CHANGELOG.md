@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+The web and desktop versions find an FM-1 that runs OM-1 or KRIECHSTROM, which give it a name of their own. Other names are remembered after an
+install, or when you choose the device on the My FM-1 page.
+
+An install that goes through the official V15 says why.
+
 ## 0.2.0 (23 December 2026)
 
 A web version and a desktop version for Windows, Mac and Linux. They look the same and do what the Android app does: discover, preview, record, keep a

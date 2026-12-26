@@ -78,7 +78,7 @@ class Installer(private val scope: CoroutineScope, val transport: Transport, pri
                 val notes = ArrayList(Preflight.check(if (viaStock) Identity("FM-1_015") else id, pkg, t.chip, jedec, (p as? Probe.InUpdateMode)?.mboot))
                 if (viaStock) {
                     notes.add(0, Problem(Severity.WARN, "leaving", "Sounds and songs you saved in the firmware that is on it now may be lost. Back them up with its own editor first."))
-                    notes.add(Problem(Severity.INFO, "via-stock", "Your FM-1 gets the official V15 first, then ${t.title}: two writes. Installing one custom firmware straight over another has left units stuck."))
+                    notes.add(Problem(Severity.INFO, "via-stock", "This takes two steps: first M-VAVE's official V15, then ${t.title}. That is on purpose: putting one custom firmware straight over another has left units stuck."))
                 }
                 if (!t.listed && pkg.sha256 != STOCK_SHA) notes.add(Problem(Severity.WARN, "unlisted", "This file is not on The Firmware Hub's list, so nobody has checked it. Install it only if you trust where it came from."))
                 flow = Flow.Confirm(t, pkg, notes + host.power(), stock)
@@ -131,7 +131,7 @@ class Installer(private val scope: CoroutineScope, val transport: Transport, pri
                 else when (val r = Switcher(transport, stock, pkg, t.chip, timing, onHop = { h, p ->
                     if (h == 2 && hop == 1) record(Library.STOCK_ID, "Official V15", "15", stock)
                     hop = h; journal.begin(p, if (h == 1) "Official V15" else t.title); host.expect(p); phase = Phase.CHECKING; frac = null
-                    text = if (h == 1) "First the official V15" else "Now ${t.title}"; push()
+                    text = if (h == 1) "First the official V15, to switch safely. ${t.title} comes next" else "Now ${t.title}"; push()
                 }, onEvent = { _, e -> on(e) }).run()) {
                     is SwitchResult.Done -> UpdateResult.Success(r.identity, r.verified)
                     is SwitchResult.StockFailed -> r.result

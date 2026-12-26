@@ -24,4 +24,6 @@ interface Transport {
     suspend fun present(match: (DeviceDesc) -> Boolean): DeviceDesc?
     /** Wait up to [timeoutMs] for a matching device to appear, then open it. Null on timeout. */
     suspend fun open(timeoutMs: Long, match: (DeviceDesc) -> Boolean): SysexLink?
+    /** This device proved to be an FM-1 under a name we did not know. A transport may remember it. */
+    fun learned(d: DeviceDesc) {}
 }
