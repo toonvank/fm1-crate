@@ -182,6 +182,8 @@ class UpdateSession(
         runCatching { bl.close() }
         phase(Phase.VERIFYING, "Checking the new firmware")
         val ok = Identities.matches(id.text, pkg.product)
+        // A firmware may give the unit a name of its own. It just told us who it is, so it can be found again.
+        if (ok) bl.desc?.takeIf { !looksFm1(it) }?.let { transport.learned(it) }
         phase(Phase.DONE, if (ok) "Done: the FM-1 reports ${id.text}" else "Done (identity ${id.text} differs from ${pkg.product})")
         return UpdateResult.Success(id.text, ok)
     }

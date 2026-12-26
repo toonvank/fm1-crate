@@ -279,6 +279,11 @@ fun MyUnit() {
         }
     }
     if (c.midiOn && p !is Probe.Running && !c.probing) Panel { for (l in Recovery.forProbe(p, false, left != null)) P { Text(l) }; Link("$HUB_URL/tools/rescue/", "Rescue guide") }
+    if (c.midiOn && p is Probe.NotFound && !c.probing && c.others.isNotEmpty()) Panel {
+        H3 { Text("Is your FM-1 one of these?") }
+        P { Text("Some firmwares give the FM-1 a name of their own. Choose it here, and Crate asks it to be sure and remembers the name.") }
+        for (d in c.others) Btn("${d.name} is my FM-1", "usb") { c.thisIsMine(d) }
+    }
     if (c.updates.isNotEmpty()) { Section("New versions"); Div({ classes("lines") }) { for (u in c.updates) Row(u.entry, "${u.from ?: "?"} → ${u.entry.version}") { Btn("Update", kind = "main") { c.install(u.entry) } } } }
     Section("More")
     Div({ classes("tiles") }) {

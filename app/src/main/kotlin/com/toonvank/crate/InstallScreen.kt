@@ -78,7 +78,7 @@ private fun Confirm(ins: Installer, f: Flow.Confirm) {
 
 @Composable
 private fun Running(f: Flow.Running) {
-    if (f.hops > 1) Text("Step ${f.hop} of ${f.hops}: ${if (f.hop == 1) "official V15" else f.target.title}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+    if (f.hops > 1) Text("Step ${f.hop} of ${f.hops}: ${if (f.hop == 1) "official V15 first, to switch safely" else f.target.title}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
     val all = f.all
     Text("${(all * 100).toInt()}%", style = MaterialTheme.typography.displaySmall)
     LinearWavyProgressIndicator({ all }, Modifier.fillMaxWidth())

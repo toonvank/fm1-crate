@@ -11,12 +11,23 @@ sealed interface Probe {
 /** USB ids of the stock firmware, M-VAVE's loader and the open "Felucca family" firmwares/loaders. */
 private val KNOWN_IDS = setOf(0x4C4A to 0xC755, 0x4D4A to 0x4155, 0x1209 to 0x0001, 0x1209 to 0x0002)
 
+/** Firmwares that name their USB port after themselves. A browser tells us no USB ids, so there the name is all we have. */
+private val KNOWN_NAMES = Regex("""\b(OM-1|KRIECHSTROM)\b""", RegexOption.IGNORE_CASE)
+
 /** A device we are willing to send the (harmless) identity request to. Other MIDI gear is never probed. */
 fun DeviceDesc.looksLikeFm1(): Boolean = looksFm1(this)
 
 internal fun looksFm1(d: DeviceDesc) =
-    d.name.contains("FM-1", ignoreCase = true) || d.name.contains("Felucca", ignoreCase = true) || d.isLoader ||
+    d.name.contains("FM-1", ignoreCase = true) || d.name.contains("Felucca", ignoreCase = true) || d.isLoader || KNOWN_NAMES.containsMatchIn(d.name) ||
         (d.vendorId != null && d.productId != null && (d.vendorId to d.productId) in KNOWN_IDS)
+
+/** The user says the device with this [id] is their FM-1. Ask that one, and nothing else, who it is. */
+suspend fun answersAsFm1(transport: Transport, id: Int, waitMs: Long = 1500, identityMs: Long = 1500): Boolean {
+    val link = transport.open(waitMs) { it.id == id } ?: return false
+    return try { identify(link, identityMs).identity?.let { it.isLoader || it.model == "FM-1" } ?: false
+    } catch (e: LinkLost) { false
+    } finally { runCatching { link.close() } }
+}
 
 internal class Identified(val identity: Identity?, val pending: ArrayDeque<ByteArray>)
 

@@ -180,6 +180,8 @@ class MockFm1(private val scope: CoroutineScope, private var image: FirmwarePack
     }
 
     // --- Transport (host side) ---
+    val learnedNames = ArrayList<String>()
+    override fun learned(d: DeviceDesc) { learnedNames += d.name }
     private fun link(e: Enum) = object : SysexLink {
         override val desc: DeviceDesc get() = e.desc
         override suspend fun send(message: ByteArray) { if (e.dead) throw LinkLost(); e.toDevice.send(message) }

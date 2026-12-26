@@ -52,7 +52,7 @@ private fun InstallDialog(f: Flow) {
                 if (blocked) Btn("Close", kind = "main wide") { c.closeInstall() } else { Btn("Install on my FM-1", "usb", "main wide large") { c.confirmInstall() }; Btn("Not now") { c.closeInstall() } }
             }
             is Flow.Running -> {
-                if (f.hops > 1) P({ classes("by") }) { Text("Step ${f.hop} of ${f.hops}: ${if (f.hop == 1) "official V15" else f.target.title}") }
+                if (f.hops > 1) P({ classes("by") }) { Text("Step ${f.hop} of ${f.hops}: ${if (f.hop == 1) "official V15 first, to switch safely" else f.target.title}") }
                 Div({ classes("percent") }) { Text("${(f.all * 100).toInt()}%") }; Bar(f.all); P { Text(f.text) }; P { B { Text("Leave the FM-1 on, the cable in and this ${if (onDesktop) "window" else "page"} open.") } }
             }
             is Flow.Finished -> Finished(f, e)
