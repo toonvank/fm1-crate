@@ -53,15 +53,21 @@ object Crate {
     fun loadCatalog() = scope.launch {
         catalogError = false
         val kept = runCatching { texts.get("catalog") as String? }.getOrNull()
-        if (kept != null) runCatching { catalog = CatalogParser.parse(kept) }
+        val screens = runCatching { texts.get("screens") as String? }.getOrNull()
+        if (kept != null) runCatching { catalog = CatalogParser.parse(kept).withScreens(screens) }
         // The hub asks to read it at most once a day.
         val age = now() - (Prefs["catalogAt"]?.toLongOrNull() ?: 0)
-        if (catalog != null && age in 0..(24L * 3600 * 1000)) return@launch
-        try {
+        if (catalog == null || age !in 0..DAY) try {
             val t = fetchText("$HUB_URL/catalog.json")
-            catalog = CatalogParser.parse(t)
+            catalog = CatalogParser.parse(t).withScreens(screens)
             runCatching { texts.put("catalog", t); Prefs["catalogAt"] = now().toString() }
         } catch (e: Throwable) { if (catalog == null) catalogError = true }
+        // Which ones have a live screen: an extra, so nothing is said when it does not come.
+        if (screens == null || now() - (Prefs["screensAt"]?.toLongOrNull() ?: 0) !in 0..DAY) runCatching {
+            val t = fetchText(SCREENS_URL)
+            catalog = catalog?.withScreens(t)
+            texts.put("screens", t); Prefs["screensAt"] = now().toString()
+        }
     }
 
     var filter by mutableStateOf(Filter()); private set
@@ -328,4 +334,5 @@ object Crate {
         document.addEventListener("visibilitychange", { if (document.asDynamic().visibilityState == "visible") syncNow() })
     }
     const val PAGE = 48
+    private const val DAY = 24L * 3600 * 1000
 }

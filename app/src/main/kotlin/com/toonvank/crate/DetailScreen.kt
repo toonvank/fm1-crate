@@ -90,11 +90,17 @@ private fun Facts(vm: CrateViewModel, e: CatalogEntry) {
             e.stars?.let { Tag("★ ${short(it)}") }
             e.license?.let { Tag(it) }
             if (e.builtFromSource) Tag("built from source")
+            if (e.sendsScreen) Tag("live screen")
             if (e.usbKeyboard) Tag("can act as a USB keyboard")
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val links = listOf("Editor" to e.editor, "Video" to e.video, "Cheat sheet" to e.cheat, "Website" to e.site, "Source" to e.repo?.let { "https://github.com/$it" }, "Release" to e.release, "Report a bug" to e.talk)
             for ((n, u) in links) if (u != null) AssistChip({ c.web(u) }, { Text(n) })
+        }
+        if (e.bigScreen != null) Panel {
+            Text("On a big screen", style = MaterialTheme.typography.titleMedium)
+            Text("The version here does not send its screen over USB. Patrick F. Kellogg made a Big Screen version of ${version(e.bigScreen)} that does. Download it there and install it with “Install a .fwsc file” on My FM-1.")
+            FilledTonalButton({ c.web(e.bigScreenPage) }) { Text("Get the Big Screen version") }
         }
         Panel {
             Text("Your verdict", style = MaterialTheme.typography.titleMedium)

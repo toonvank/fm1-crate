@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0 (30 December 2026)
+
+The live screen on My FM-1 works with many more firmwares. Next to fm1-base's mirror, Crate now reads FM-1 Big Screen, versions 1 and 2, and finds out by itself
+which one your FM-1 speaks. A firmware whose version code starts with FM-1_8 is no longer left out.
+
+**Fill the monitor** shows it as large as the monitor allows, on the web and on the desktop. The monitor or phone stays awake while you watch.
+
+Discover knows which firmwares send their screen (*Live screen built in*) and which have a separate Big Screen version by Patrick F. Kellogg. The
+firmware's page links to that version.
+
 ## 0.3.0 (30 December 2026)
 
 The recorder moved from the previews to your own FM-1: a tape deck on My FM-1 records the sound the synth sends over USB, as a stereo WAV, on Android,

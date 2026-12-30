@@ -29,6 +29,8 @@ data class CatalogEntry(
     val talk: String? = null, val usbKeyboard: Boolean = false,
     /** Where the card's picture may be, best first: the maker's repository, then the hub's thumbnail. */
     val images: List<String> = emptyList(),
+    /** It sends its screen over USB as it is. If not, [bigScreen] is the version of which a Big Screen build exists. See Screens.kt. */
+    val sendsScreen: Boolean = false, val bigScreen: String? = null,
 ) {
     /** The hub asks apps to download packages from their makers' releases, never from the hub. */
     val packageSource: PackageSource? get() = when {
@@ -48,6 +50,8 @@ data class CatalogEntry(
     val installable: Boolean get() = !linkOnly && !externalInstall && packageSource != null
     /** The page to open when the app cannot install this firmware itself. */
     val makerPage: String? get() = installPage ?: release ?: site ?: source ?: repo?.let { "https://github.com/$it" }
+    /** Where that build is, with what it is made from and how to install it. */
+    val bigScreenPage: String? get() = bigScreen?.let { "https://aikellogg.com/#/make-big-screen?fw=${percent(id)}" }
     val isStock: Boolean get() = product != null && Preflight.isStockProduct(product)
 }
 
@@ -120,7 +124,7 @@ object CatalogParser {
                 null, null, null, null, it.str("source"), null, listOf("m-vave-fm-1"), source = it.str("source"))
         }
         val list = (root["firmwares"] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.let(::entry) } ?: emptyList()
-        return Catalog(root.str("updated") ?: "", lic?.str("attribution") ?: "Firmware list: The Firmware Hub – $HUB_URL", list, stock)
+        return Catalog(root.str("updated") ?: "", lic?.str("attribution") ?: "Firmware list: The Firmware Hub – $HUB_URL", list, stock).withScreens(null)
     }
 }
 

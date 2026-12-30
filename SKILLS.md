@@ -59,7 +59,9 @@ not clocks. Leaving My FM-1 or the app, or starting an install, ends the recordi
 nothing, stands in for the USB input.
 
 `UsbRecorder.kt` uses a selected audio input. Android first waits for the real route to be that input, and checks it around each read. On the web use an exact device ID.
-`Mirror.kt` implements the fm1-base pixel protocol. Only request the mirror after checking identity. Use `Installer.inspect` to keep each read-only
+`Mirror.kt` implements three pixel protocols: fm1-base's (F0-framed, command 0x50), Big Screen 1 (`F0 7D 46 53`) and Big Screen 2 (`F0 7D 42 53`). It asks in
+that order, 350 ms apart, and stays with the one that answers. Big Screen 1 says nothing while its display stands still: silence is no error there.
+Never send its remote-control messages. `Screens.kt` holds what Discover says about it; the viewer itself does not depend on that. Only request the mirror after checking identity. Use `Installer.inspect` to keep each read-only
 session exclusive and release it on navigation, install or error.
 
 ## Preview
@@ -97,7 +99,7 @@ Its key is in `~/.config/fm1-crate/fdroid` and is another one than the APK's. Ne
 - Test an install with a port of your own that answers like an FM-1. Playwright's `grantPermissions` for MIDI makes Chromium close the page: allow it in the profile.
 - `python3 scripts/usb-smoke.py --chrome /path/to/chrome` checks simulated MIDI, the mirror and WAV capture offline. Add `--stock /path/to/FM-1_015.fwsc`
   for the two-write path, `--preview /path/to/firmware.fwsc` to run a muted preview and `--mirror /path/to/session` to compare with `stream.syx`
-  and `screen.bin` from the fm1-base mirror test.
+  and `screen.bin` from the fm1-base mirror test or a recording of a Big Screen firmware, and `--shots /path/to/folder` for pictures of the live screen.
 - `node --test scripts/tap-test.mjs` checks sample continuity in the web and desktop audio worklet.
 - A page cannot reach GitHub's downloads or the hub's accounts, so it uses the hub's copies and has no sign-in.
 

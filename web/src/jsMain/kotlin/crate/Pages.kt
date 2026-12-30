@@ -26,7 +26,7 @@ fun Discover() {
     Div({ classes("chips") }) {
         for (f in c.saved) Chip("⚡ ${f.name}", false) { c.applyFilter(f) }
         for ((k, n) in KINDS) Chip(n, c.filter.kind == k) { c.find(c.filter.copy(kind = if (c.filter.kind == k) null else k)) }
-        for (t in listOf(Trait.THIS_WEEK, Trait.NOT_TRIED, Trait.STABLE, Trait.NEW_CHIP)) Chip(t.label, t in c.filter.traits) { c.toggle(t) }
+        for (t in listOf(Trait.THIS_WEEK, Trait.NOT_TRIED, Trait.STABLE, Trait.NEW_CHIP, Trait.LIVE_SCREEN)) Chip(t.label, t in c.filter.traits) { c.toggle(t) }
     }
     if (c.catalog == null) { if (c.catalogError) Empty("warn", "No list yet", "The firmware list could not be loaded. Check your connection.", "Try again") { c.loadCatalog() } else Div({ classes("center") }) { Spinner() }; return }
     if (plain) {
@@ -164,7 +164,12 @@ fun Detail(id: String) {
             P({ classes("what") }) { Text(e.what) }
             Div({ classes("tagrow") }) {
                 version(e.version)?.let { Tag(it) }; if (e.beta) Tag("beta"); ago(e.published ?: e.date)?.let { Tag("updated $it") }; Tag("${short(e.installs)} installs"); if (e.installs7 > 0) Tag("↑ ${short(e.installs7)} this week")
-                e.stars?.let { Tag("★ ${short(it)}") }; e.license?.let { Tag(it) }; if (e.builtFromSource) Tag("built from source"); if (e.usbKeyboard) Tag("can act as a USB keyboard")
+                e.stars?.let { Tag("★ ${short(it)}") }; e.license?.let { Tag(it) }; if (e.builtFromSource) Tag("built from source"); if (e.sendsScreen) Tag("live screen"); if (e.usbKeyboard) Tag("can act as a USB keyboard")
+            }
+            if (e.bigScreen != null) Panel {
+                H3 { Text("On your monitor") }
+                P { Text("The version here does not send its screen to a computer. Patrick F. Kellogg made a Big Screen version of ${version(e.bigScreen)} that does. Download it there and install it with “Install a .fwsc file” on My FM-1.") }
+                Link(e.bigScreenPage, "Get the Big Screen version", "btn")
             }
             Panel {
                 H3 { Text("Your verdict") }

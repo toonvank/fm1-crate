@@ -71,7 +71,7 @@ fun DiscoverScreen(vm: CrateViewModel, grid: LazyGridState) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(vm.saved) { f -> ElevatedAssistChip({ vm.applyFilter(f) }, { Text(f.name) }, leadingIcon = { Icon(Icons.Rounded.Bolt, null, Modifier.size(18.dp)) }) }
                 items(KINDS.entries.toList()) { (k, n) -> FilterChip(vm.filter.kind == k, { vm.filter = vm.filter.copy(kind = if (vm.filter.kind == k) null else k) }, { Text(n) }) }
-                items(listOf(Trait.THIS_WEEK, Trait.NOT_TRIED, Trait.STABLE, Trait.NEW_CHIP)) { t -> FilterChip(t in vm.filter.traits, { vm.toggle(t) }, { Text(t.label) }) }
+                items(listOf(Trait.THIS_WEEK, Trait.NOT_TRIED, Trait.STABLE, Trait.NEW_CHIP, Trait.LIVE_SCREEN)) { t -> FilterChip(t in vm.filter.traits, { vm.toggle(t) }, { Text(t.label) }) }
             }
         }
         if (vm.catalog == null) {

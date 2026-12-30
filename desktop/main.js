@@ -125,7 +125,7 @@ app.whenReady().then(() => {
     if (!p.startsWith(WWW + path.sep)) return new Response('', { status: 404 });
     return net.fetch(pathToFileURL(p).href);
   });
-  const may = new Set(['midi', 'midiSysex', 'screen-wake-lock', 'clipboard-sanitized-write']);
+  const may = new Set(['midi', 'midiSysex', 'fullscreen', 'screen-wake-lock', 'clipboard-sanitized-write']);
   const ours = (u) => { try { const url = new URL(u); return url.protocol === 'app:' && url.host === 'crate'; } catch { return false; } };
   let listens = false; // asked once each time the program runs
   session.defaultSession.setPermissionRequestHandler((wc, p, done, d) => {

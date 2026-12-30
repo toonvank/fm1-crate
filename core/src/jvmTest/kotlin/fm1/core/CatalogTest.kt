@@ -37,6 +37,29 @@ class CatalogTest {
         assertFails { empty.load() }
     }
 
+    @Test fun screensComeFromTheListAndFromWhatWeSaw() {
+        val c = CatalogParser.parse(sample); val base = c.entries.first()
+        val few = c.copy(entries = listOf("dinghy", "a b", "has", "older", "none", "stranger").map { base.copy(id = it) })
+        fun row(id: String, state: String, more: String = "") = """{"id":"$id","state":"$state","version":"2"$more}"""
+        val list = """{"firmwares":[${listOf(row("dinghy", "built", ""","built_version":"1""""), row("a b", "built", ""","built_version":"1.9""""), row("has", "already"),
+            row("older", "squeeze"), row("none", "unavailable"), "7", "{}").joinToString(",")}]}"""
+        fun Catalog.told() = entries.map { if (it.sendsScreen) "sends" else it.bigScreen ?: "-" }
+        assertEquals(listOf("sends", "1.9", "sends", "2", "-", "-"), few.withScreens(list).told())
+        assertEquals("https://aikellogg.com/#/make-big-screen?fw=a%20b", few.withScreens(list).entries[1].bigScreenPage)
+        for (broken in listOf(null, "", "[]", "<html>", """{"firmwares":{}}""")) assertEquals(listOf("sends", "-", "-", "-", "-", "-"), few.withScreens(broken).told())
+        val shown = few.withScreens(list).entries
+        assertEquals(listOf("dinghy", "has"), Filter(traits = setOf(Trait.LIVE_SCREEN)).apply(shown, Library(), "").map { it.id })
+        assertEquals(listOf("a b", "older"), Filter(traits = setOf(Trait.BIG_SCREEN)).apply(shown, Library(), "").map { it.id })
+
+        // Read once a day, and never in the way of the firmware list.
+        var t = 1_000_000_000L; var fetches = 0; var online = true
+        val f = File(kotlin.io.path.createTempDirectory("screens").toFile(), "catalog.json").apply { writeText(sample) }
+        val repo = CatalogRepository(f, fetch = { assertEquals(SCREENS_URL, it); fetches++; if (online) list else error("offline") }, now = { t })
+        assertEquals("1.9", repo.screens(few).told()[1]); repo.screens(few); assertEquals(1, fetches)
+        t += 25 * 3600 * 1000L; online = false; assertEquals("1.9", repo.screens(few).told()[1]); assertEquals(2, fetches)
+        assertEquals(c.entries.map { it.id }, repo.cached()!!.entries.map { it.id })
+    }
+
     private fun serve(body: ByteArray, block: (String) -> Unit) {
         val s = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         s.createContext("/p.fwsc") { ex -> ex.sendResponseHeaders(200, body.size.toLong()); ex.responseBody.use { it.write(body) } }

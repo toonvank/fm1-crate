@@ -67,6 +67,7 @@ class CrateViewModel(private val app: Application) : AndroidViewModel(app) {
             // What is on the phone first, then today's list if it is due.
             withContext(Dispatchers.IO) { repo.cached() }?.let { if (catalog == null) catalog = it }
             withContext(Dispatchers.IO) { runCatching { repo.load() } }.onSuccess { catalog = it }.onFailure { if (catalog == null) catalogError = "The firmware list could not be loaded. Check your connection." }
+            catalog?.let { c -> catalog = withContext(Dispatchers.IO) { repo.screens(c) } }
         }
     }
 

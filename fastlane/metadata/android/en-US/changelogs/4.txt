@@ -1,0 +1,1 @@
+See your FM-1's screen live with many more firmwares: Crate now also reads FM-1 Big Screen, versions 1 and 2, and finds out by itself which one your FM-1 speaks. Discover has two new filters: Live screen built in, and Has a Big Screen version, with a link to it. The phone stays awake while you watch.

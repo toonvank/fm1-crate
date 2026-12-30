@@ -11,7 +11,8 @@ class CatalogRepository(
     private val now: () -> Long = System::currentTimeMillis,
     private val minAgeMs: Long = 24L * 3600 * 1000,
 ) {
-    fun cached(): Catalog? = runCatching { CatalogParser.parse(cacheFile.readText()) }.getOrNull()
+    private val screensFile = File(cacheFile.path.removeSuffix(".json") + "-screens.json")
+    fun cached(): Catalog? = runCatching { CatalogParser.parse(cacheFile.readText()).withScreens(runCatching { screensFile.readText() }.getOrNull()) }.getOrNull()
     fun cacheAgeMs(): Long? = if (cacheFile.exists()) now() - cacheFile.lastModified() else null
     fun mayRefresh(): Boolean = cacheAgeMs()?.let { it >= minAgeMs } ?: true
 
@@ -25,6 +26,15 @@ class CatalogRepository(
             cacheFile.writeText(text); cacheFile.setLastModified(now())
             parsed
         } catch (e: Exception) { cached() ?: throw e }
+    }
+
+    /** [c] with today's list of live screens. That list is an extra: without it, what was known before stays. */
+    fun screens(c: Catalog): Catalog {
+        if (!screensFile.exists() || now() - screensFile.lastModified() >= minAgeMs) runCatching {
+            val text = fetch(SCREENS_URL)
+            screensFile.writeText(text); screensFile.setLastModified(now())
+        }
+        return c.withScreens(runCatching { screensFile.readText() }.getOrNull())
     }
 }
 

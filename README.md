@@ -9,7 +9,8 @@
 
 **[Open it in your browser](https://toonvank.github.io/fm1-crate/app/)**, or get it for Android, Windows, Mac or Linux.
 
-An app for finding, trying and installing community firmwares on the **M-VAVE FM-1**, and for keeping track of the ones you like.
+An app for finding, trying and installing community firmwares on the **M-VAVE FM-1**, for keeping track of the ones you like,
+and for seeing the FM-1's little screen as large as your monitor.
 
 <p>
 <img src="docs/screenshots/discover.webp" width="24%" alt="Discover: trending and new firmwares with their pictures">
@@ -21,7 +22,34 @@ An app for finding, trying and installing community firmwares on the **M-VAVE FM
 <img src="docs/screenshots/dig.webp" width="24%" alt="Dig: flipping through firmwares">
 <img src="docs/screenshots/filters.webp" width="24%" alt="Filters and orders">
 <img src="docs/screenshots/collection.webp" width="24%" alt="The wishlist">
+<img src="docs/screenshots/unit.webp" width="24%" alt="My FM-1 on Android, with the tape deck that records it">
 </p>
+
+## Your FM-1 on a big monitor
+
+<p>
+<img src="docs/screenshots/live.webp" width="100%" alt="My FM-1 on a computer: the synth's display, live and large">
+<img src="docs/screenshots/ultrawide.webp" width="100%" alt="The same display filling an ultrawide monitor from top to bottom">
+</p>
+
+*[Helios](https://github.com/starmojo/Helios) by Filipp D., GPL-3.0. The picture is what this firmware sends over USB, recorded in an emulator.*
+
+The FM-1's display is 240 pixels wide and as big as a stamp. Connect it, open **My FM-1** and press **Show live screen**: it is on your computer or phone
+while you play. **Fill the monitor** makes it as large as the monitor allows, on the desktop and on the web. The display is square, so an ultrawide stays black on both sides.
+
+The firmware has to send its screen, and Crate understands all three ways they do that:
+[fm1-base](https://github.com/tidelands/fm1-base)'s mirror, and versions 1 and 2 of [FM-1 Big Screen](https://github.com/pfkellogg/fm1-mirror).
+On 30 December 2026 that came to more than half of The Firmware Hub:
+
+| Of 672 firmwares | | In Discover, filter by |
+|---|---|---|
+| Send their screen as they are | 92 | *Live screen built in* |
+| Have a separate Big Screen version by Patrick F. Kellogg | 276 | *Has a Big Screen version*. The firmware's page links to it. |
+| Do not send it | 304, and M-VAVE's own V15 | |
+
+The live screen is checked pixel by pixel against firmwares running in an emulator. It has not been tried with a real FM-1 yet.
+
+## Get it
 
 Android 8 or newer, 64-bit. [Obtainium](https://github.com/ImranR98/Obtainium) and [ObtainX](https://github.com/bikram-agarwal/ObtainX) install Crate
 from this page and tell you when there is a new version. Tap their button at the top on your phone, with the app installed. Both buttons use the same link.
@@ -33,12 +61,16 @@ For F-Droid, Crate has [its own repository](https://toonvank.github.io/fm1-crate
 
 ## On Android, on a computer, or in the browser
 
+<p>
+<img src="docs/screenshots/desktop.webp" width="100%" alt="Discover on a computer: trending and new firmwares with their pictures">
+</p>
+
 | | Android | [Windows, Mac and Linux](https://github.com/toonvank/fm1-crate/releases/latest) | [Web](https://toonvank.github.io/fm1-crate/app/) |
 |---|---|---|---|
 | Discover, filters, Dig, wishlist, queue, ratings, notes | yes | yes | yes |
 | Try a firmware | yes | yes, also with the computer's keys | yes, also with the computer's keys |
 | Record your FM-1 over USB, as WAV | yes | yes | yes |
-| See your FM-1's screen live | with firmware that sends it | with firmware that sends it | with firmware that sends it |
+| See your FM-1's screen live | with firmware that sends it | with firmware that sends it, also filling the monitor | with firmware that sends it, also filling the monitor |
 | Studio: cut, fade, loop, tape video | yes | not yet | not yet |
 | Install over USB | yes | yes | in Chrome, Edge or Firefox on a computer |
 | Same collection on all devices | one file, by itself | the same file, by itself | save and open it yourself |
@@ -48,8 +80,9 @@ For F-Droid, Crate has [its own repository](https://toonvank.github.io/fm1-crate
 
 - **Pictures everywhere.** Every firmware in the list has its card.
 - **Try it before you install it.** *Try it* runs the real firmware on your phone, with its screen, sound, knobs and keys. No FM-1 needed.
+- **See your FM-1's screen live**, as large as you like, with [the firmwares that send it](#your-fm-1-on-a-big-monitor).
 - **Record your FM-1.** The tape deck on *My FM-1* takes the sound the synth sends over USB, in stereo. On Android you then cut it in the studio.
-- **Find something new.** Trending, recently updated, new on the hub, hot this week, hidden gems, busy makers. Filter by kind, editor, video,
+- **Find something new.** Trending, recently updated, new on the hub, hot this week, hidden gems, busy makers. Filter by kind, live screen, editor, video,
   ambient, generative, not tried yet and more, and save your own combinations.
 - **Dig.** Flip through firmwares you have not judged yet, like records in a crate.
 - **Wishlist.** Hold any firmware to keep it. Share your list as text. Share a hub link or someone's list *to* Crate and it lands on yours.
@@ -61,9 +94,9 @@ For F-Droid, Crate has [its own repository](https://toonvank.github.io/fm1-crate
 
 - **Connect.** Use a USB data cable. Close other MIDI apps and installer tabs. On the web, allow MIDI with system-exclusive messages.
   Some firmwares rename the MIDI port. If yours appears under **Is your FM-1 one of these?**, choose it. Crate checks the reply before remembering that name on this device.
-- **Show live screen.** See the physical display over USB MIDI. This needs firmware that implements the
-  [fm1-base](https://github.com/tidelands/fm1-base) pixel mirror (`mirror = true`). Stock V15 and many custom builds do not send pixels.
-  Leaving My FM-1 or starting an install stops the viewer.
+- **Show live screen.** See the physical display over USB MIDI, with [firmware that sends it](#your-fm-1-on-a-big-monitor). Crate asks the FM-1 in each
+  of the three ways and tells you when none is answered. It only looks: it does not press buttons or change anything.
+  Leaving My FM-1 or starting an install stops the viewer. Close other programs that use the FM-1's MIDI port first.
 - **Record.** Press **Record** on the tape deck. The FM-1's firmware must send its sound over USB; not every firmware does. Android and browsers call
   this microphone access. Android only offers USB inputs. The web and desktop versions list every audio input with its name, so pick the FM-1.
   Only the input you chose is recorded, up to 10 minutes. Leaving the page ends the take. On the web and desktop, save your takes before you close Crate.
@@ -98,7 +131,7 @@ The wishlist, queue and notes stay in Crate: the hub has no place for them.
 
 ## Privacy
 
-No account needed, no analytics, no server of ours. If you sign in to the hub, your address goes to the hub and its session is kept on that device. The app connects to The Firmware Hub for the list and small pictures, and to GitHub for pictures and firmwares. Crate does not upload recordings or the contents of your screen.
+No account needed, no analytics, no server of ours. If you sign in to the hub, your address goes to the hub and its session is kept on that device. The app connects to The Firmware Hub for the list and small pictures, and to GitHub for pictures, firmwares and the list of live screens. Crate does not upload recordings or the contents of your screen.
 
 ## Build it
 
@@ -125,6 +158,9 @@ cd desktop && npm ci && npm run dist      # the desktop version, in desktop/dist
 - Firmware list: [The Firmware Hub](https://thefirmwarehub.com) by zvenson, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), filtered and sorted by this app
 - Install protocol: [FM-1 Conduit](https://github.com/shatteredeagle/fm1-conduit) by shatteredeagle, GPL-3.0
 - Previews: [fm1-emu](https://github.com/joakimeriksson/fm1-emu) by Joakim Eriksson, MIT
+- Live screen: the protocols of [fm1-base](https://github.com/tidelands/fm1-base) by Charles Vestal, [FM-1 Big Screen](https://github.com/pfkellogg/fm1-mirror)
+  by Patrick F. Kellogg, and [Big Screen 2](https://github.com/konsumer/foma/tree/main/bigscreen) by David Konsumer. Patrick F. Kellogg also makes the
+  Big Screen versions of other people's firmwares, and [the list](https://aikellogg.com/#/make-big-screen) that Crate reads to find them
 - And everyone who makes firmwares for this little synth. Texts and pictures are theirs.
 
 [GPL-3.0](LICENSE) · [Notices](NOTICE.md) · Not affiliated with M-VAVE. You install firmware at your own risk.

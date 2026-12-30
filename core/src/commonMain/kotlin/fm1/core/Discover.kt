@@ -53,6 +53,7 @@ fun sharedIds(text: String, list: List<CatalogEntry>): List<String> {
 enum class Trait(private val text: String) {
     NEW_CHIP("Works on newer FM-1s"), STABLE("No betas"), INSTALLABLE("Installs in the app"), EDITOR("Has an editor"),
     VIDEO("Has a video"), SOURCE_BUILT("Built from source"), VINTAGE("Vintage"), AMBIENT("Ambient"), GENERATIVE("Generative"),
+    LIVE_SCREEN("Live screen built in"), BIG_SCREEN("Has a Big Screen version"),
     THIS_WEEK("Updated this week"), NOT_TRIED("Not tried yet"), WISHED("On my wishlist"), DOWNLOADED("On this phone");
     val label get() = if (this == DOWNLOADED) "On this $HOST" else text
 }
@@ -82,6 +83,8 @@ data class Filter(val query: String = "", val kind: String? = null, val traits: 
                 Trait.VINTAGE -> e.vintage
                 Trait.AMBIENT -> e.ambient
                 Trait.GENERATIVE -> e.generative
+                Trait.LIVE_SCREEN -> e.sendsScreen
+                Trait.BIG_SCREEN -> e.bigScreen != null
                 Trait.THIS_WEEK -> (e.published ?: e.date ?: "") >= weekAgo
                 Trait.NOT_TRIED -> !lib.mark(e.id).tried
                 Trait.WISHED -> lib.mark(e.id).wish

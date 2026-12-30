@@ -9,6 +9,7 @@ signing.properties
 target/
 .idea/
 node_modules/
+__pycache__/
 desktop/www/
 desktop/dist/
 web/src/jsMain/resources/emu/fm1_web.wasm

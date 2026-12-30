@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Offline browser test after :web:jsBrowserDistribution. Requires Python Playwright.
 
-Optional: --mirror DIR from fm1-base's mirror_test --out DIR, --stock FILE for the two-write path.
+Optional: --mirror DIR with stream.syx and screen.bin, from fm1-base's mirror_test --out DIR or recorded from a firmware with
+Big Screen 1 or 2 (may be given more than once), --stock FILE for the two-write path.
 Uses a fake microphone and a simulated MIDI port. No physical devices or network required.
 """
 import argparse
@@ -38,7 +39,13 @@ function frame(cmd,b) {
     const raw = [0,89,cmd,b.length & 255,b.length>>8,0,...b,~b.reduce((x,y)=>x+y,0)&255];
     return Uint8Array.from([240,...bits(raw,8,7),247]);
 }
-window.stats = {other:0, off:0, writes:[], errors:[], checks:0, upgrades:0};
+// What Crate puts on the canvas. Reading it back is no use: Chrome changes some 60 pixels then, against fingerprinting.
+const put = CanvasRenderingContext2D.prototype.putImageData;
+CanvasRenderingContext2D.prototype.putImageData = function(d, ...at) {
+    if (this.canvas.closest('.mirror')) window.drawn = d.data.slice();
+    return put.call(this, d, ...at);
+};
+window.stats = {other:0, off:0, writes:[], errors:[], checks:0, upgrades:0, asked:{66:0, 70:0}};
 const stats = window.stats;
 const port = (id,name) => ({id,name,state:"connected",async open(){return this},async close(){return this}});
 const other = port("b","Keyboard Update");
@@ -51,7 +58,21 @@ function ask() {
     const a = n > 0 ? addr : loader ? 0xf0000000 : 0xe0000000;
     receive(frame(48, [0,a&255,(a>>>8)&255,(a>>>16)&255,a>>>24,n&255,n>>>8,0]));
 }
+function play() {
+    let part = [];
+    for (const x of bytes(window.display)) {
+        part.push(x);
+        if (x === 247) {receive(Uint8Array.from(part)); part=[]}
+    }
+}
+const speaks = () => {const b = bytes(window.display); return b[1] === 125 ? b[2] : 0};
 function answer(data) {
+    if (data[1] === 125) {
+        stats.asked[data[2]]++;
+        const all = data.at(-2) === 1;
+        if (data[2] === speaks() && (all || data[2] === 66)) all ? play() : receive(Uint8Array.from([240,125,66,83,1,2,112,1,112,1,0,247]));
+        return;
+    }
     if (data[1] === 34 && data[2] === 36 && data.length === 6) {
         stats.upgrades++;
         const file = window.files[stats.writes.length];
@@ -63,11 +84,7 @@ function answer(data) {
         stats.checks++;
         receive(frame(17,[...new TextEncoder().encode(identity),0]));
     } else if (m[2] === 80 && b[0] === 2) {
-        let part = [];
-        for (const x of bytes(window.display)) {
-            part.push(x);
-            if (x === 247) {receive(Uint8Array.from(part)); part=[]}
-        }
+        if (!speaks()) play();
     } else if (m[2] === 80 && b[0] === 0) stats.off++;
     else if (m[2] === 48) {
         if (addr < image.length) {
@@ -148,23 +165,46 @@ def main(args):
             wait("USB · FM-1_920")
             print("Renamed ports, manual identification, reload: OK", flush=True)
 
-            if args.mirror:
-                page.evaluate("s => window.display = s", base64.b64encode((args.mirror / "stream.syx").read_bytes()).decode())
-            button("Show live screen").click()
-            wait("Live from the FM-1")
-            expected = (args.mirror / "screen.bin").read_bytes() if args.mirror else b"\xf8\x00" * 57600
-            rgb = bytearray()
-            for v, in struct.iter_unpack(">H", expected):
-                rgb.extend([(v >> 11) * 255 // 31, ((v >> 5) & 63) * 255 // 63, (v & 31) * 255 // 31, 255])
-            page.wait_for_function("""s => {
-                const actual = document.querySelector('.mirror canvas')?.getContext('2d').getImageData(0,0,240,240).data;
-                const wanted = atob(s);
-                return actual && actual.every((x,i) => x === wanted.charCodeAt(i));
-            }""", arg=base64.b64encode(rgb).decode(), timeout=12000)
-            button("Stop mirroring").click()
-            page.wait_for_function("() => window.stats.off === 1")
-            print("USB screen: 57,600 pixels match, stopped cleanly", flush=True)
             painted = page.evaluate("window.display")
+            red = b"\xf8\x00" * 57600
+            row = lambda y: bytes([240, 125, 70, 83, 1, y & 127, y >> 7, 0, 0, 127, 0, 112, 3, 113, 0, 112, 3, 247])
+            tile = bytes([240, 125, 66, 83, 2, 0, 0, 0, 0, 112, 1, 112, 1, 0x73, 112, 0] + [0x6f, 127] * 28 + [247, 240, 125, 66, 83, 3, 247])
+            shows = [("fm1-base", base64.b64decode(painted), red), ("Big Screen 1", b"".join(map(row, range(240))), red), ("Big Screen 2", tile, red)]
+            shows += [(d.name, (d / "stream.syx").read_bytes(), (d / "screen.bin").read_bytes()) for d in args.mirror]
+            for name, stream, expected in shows:
+                page.evaluate("s => { window.display = s; window.drawn = null; stats.off = 0; stats.asked = {66:0, 70:0} }", base64.b64encode(stream).decode())
+                button("Show live screen").click()
+                wait("Live from the FM-1")
+                rgb = bytearray()
+                for v, in struct.iter_unpack(">H", expected):
+                    rgb.extend([(v >> 11) * 255 // 31, ((v >> 5) & 63) * 255 // 63, (v & 31) * 255 // 31, 255])
+                page.wait_for_function("""s => {
+                    const actual = window.drawn;
+                    const wanted = atob(s);
+                    return actual && actual.every((x,i) => x === wanted.charCodeAt(i));
+                }""", arg=base64.b64encode(rgb).decode(), timeout=12000)
+                speaks = {70: 1, 66: 2}.get(stream[2]) if stream[1] == 125 else None
+                if speaks:
+                    n = page.evaluate("k => stats.asked[k]", stream[2])
+                    page.wait_for_function("([k, n]) => stats.asked[k] >= n + 2", arg=[stream[2], n])
+                if args.shots:
+                    page.locator(".usb-screen").screenshot(path=args.shots / f"{name}.png")
+                    button("Fill the monitor").click()
+                    page.wait_for_function("() => document.fullscreenElement?.className === 'mirror'")
+                    page.wait_for_timeout(300)
+                    page.screenshot(path=args.shots / f"{name}-full.png")
+                    page.evaluate("document.exitFullscreen()")
+                    page.wait_for_function("() => !document.fullscreenElement")
+                button("Stop mirroring").click()
+                if speaks:
+                    page.wait_for_timeout(1300)
+                    n = page.evaluate("k => stats.asked[k]", stream[2])
+                    page.wait_for_timeout(1300)
+                    assert page.evaluate("k => stats.asked[k]", stream[2]) == n
+                else:
+                    page.wait_for_function("() => window.stats.off === 1")
+                print(f"USB screen, {name}: 57,600 pixels match, stopped cleanly", flush=True)
+            page.evaluate("stats.off = 1")
             page.evaluate("window.display = ''")
             button("Show live screen").click()
             page.get_by_text("No screen data.", exact=False).wait_for()
@@ -228,7 +268,8 @@ def main(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--chrome")
-    parser.add_argument("--mirror", type=Path)
+    parser.add_argument("--mirror", type=Path, action="append", default=[])
+    parser.add_argument("--shots", type=Path, help="Folder for pictures of the live screen, also of the whole monitor")
     parser.add_argument("--stock", type=Path)
     parser.add_argument("--preview", type=Path, help="Local playable .fwsc to run muted")
     main(parser.parse_args())
