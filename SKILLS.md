@@ -16,6 +16,7 @@ description: Work on FM-1 Crate, the native Android app that browses, previews a
 | `core/…/Catalog.kt` | The hub's list, and verified downloads |
 | `core/…/Discover.kt` | Orders, filters, sharing. Add a `Sort` or `Trait` here and it shows up in the app |
 | `core/…/Library.kt` | Wishlist, queue, ratings, notes, history, and merging two copies |
+| `core/…/MidiRoutes.kt`, `MidiHub.kt` in `app/` and `web/` | MIDI routing: which device plays which, held notes, opening the ports |
 | `core/src/sim/` | A simulated FM-1, for tests and for debug builds on an Android emulator |
 | `emu/` | Rust: fm1-emu behind a small JNI API |
 | `app/…/CrateViewModel.kt` | All state |
@@ -76,6 +77,18 @@ Never send remote-control messages. Check identity and use `Installer.inspect` t
   Rebuild the sender with `bash scripts/live-screen/build.sh live.bin`. Pass only emulator-tested pairs to `scripts/live-screen/generate.py`.
 - Keep the original, boot area, product markers and loader intact. Record the patched hash, compare updates by `releaseSha`, and resume
   using the same cached bytes. Direct switching and live screen patches still need a hardware test.
+
+## MIDI routing
+
+`MidiRouter` in core decides; the two `MidiHub.kt` open the ports. Only devices of a route that is on are opened.
+
+- `MidiCutter` drops SysEx. Keep that: firmware travels as SysEx, so only an install may send it to an FM-1.
+- `InstallHost.begin()` silences every route before the first byte of firmware, and `end()` starts them again. On the web all other tabs do the same:
+  a `BroadcastChannel` message starts it and the `crate-install` lock ends it, also when the installing tab dies.
+- Routes, the live screen and an install share the FM-1. Android gives an input to one writer only, so open devices through `MidiTransport.hold`.
+  On the web, ports in `WebMidi.routed` stay open.
+- The FM-1 is `ROUTE_FM1` in a saved route, not its USB name, which changes with its firmware.
+- Debug builds have a keyboard that plays by itself and an FM-1 that logs what it gets (`TestMidi.kt`), through Android's own MIDI system.
 
 ## Preview
 

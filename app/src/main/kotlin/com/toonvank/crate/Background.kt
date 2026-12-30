@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.PowerManager
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -25,9 +26,10 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 
 object Notifications {
-    const val INSTALL = "install"; const val UPDATES = "updates"
+    const val INSTALL = "install"; const val UPDATES = "updates"; const val MIDI = "midi"
     fun channels(c: Context) = c.getSystemService(NotificationManager::class.java).createNotificationChannels(listOf(
         NotificationChannel(INSTALL, "Installing firmware", NotificationManager.IMPORTANCE_LOW),
+        NotificationChannel(MIDI, "Passing MIDI on", NotificationManager.IMPORTANCE_LOW),
         NotificationChannel(UPDATES, "New versions", NotificationManager.IMPORTANCE_DEFAULT)))
     private fun open(c: Context) = PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
     fun build(c: Context, channel: String, title: String, text: String) = Notification.Builder(c, channel).setSmallIcon(R.drawable.ic_stat)
@@ -50,6 +52,31 @@ class InstallService : Service() {
         fun start(c: Context) { runCatching { c.startForegroundService(Intent(c, InstallService::class.java)) } }
         fun stop(c: Context) { runCatching { c.stopService(Intent(c, InstallService::class.java)) } }
         fun update(c: Context, text: String, frac: Float?) = Notifications.show(c, ID, progress(c, text, frac))
+    }
+}
+
+/** Keeps what you play going with the screen off or another app in front. */
+class MidiService : Service() {
+    private val wake by lazy { (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "crate:midi") }
+    override fun onBind(intent: Intent?) = null
+    @android.annotation.SuppressLint("WakelockTimeout") // As long as you play; the notification has a Stop button.
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val hub = (application as CrateApp).hub
+        if (intent?.action == STOP) { hub.turn(false); stopSelf(); return START_NOT_STICKY }
+        val stop = PendingIntent.getService(this, 1, Intent(this, MidiService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
+        val n = Notifications.build(this, Notifications.MIDI, "Passing MIDI on", intent?.getStringExtra("text") ?: "").setOngoing(true).setOnlyAlertOnce(true).setAutoCancel(false)
+            .addAction(Notification.Action.Builder(null, "Stop", stop).build()).build()
+        if (Build.VERSION.SDK_INT >= 34) startForeground(8, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) else startForeground(8, n)
+        if (!wake.isHeld) wake.acquire()
+        return START_NOT_STICKY
+    }
+    /** Swiped away: the routes end, and come back when Crate is opened again. */
+    override fun onTaskRemoved(rootIntent: Intent?) { (application as CrateApp).hub.away(true); stopSelf() }
+    override fun onDestroy() { if (wake.isHeld) wake.release(); super.onDestroy() }
+    companion object {
+        private const val STOP = "stop"
+        fun start(c: Context, text: String) { runCatching { c.startForegroundService(Intent(c, MidiService::class.java).putExtra("text", text)) } }
+        fun stop(c: Context) { runCatching { c.stopService(Intent(c, MidiService::class.java)) } }
     }
 }
 

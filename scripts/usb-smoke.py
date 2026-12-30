@@ -4,7 +4,7 @@
 Optional: --mirror DIR with stream.syx and screen.bin, from fm1-base's mirror_test --out DIR or recorded from a firmware with
 Big Screen 1 or 2 (may be given more than once), --stock FILE for the two-write path,
 --kmen ORIGINAL TESTED for the live screen prompt and both transfers of the tested package.
-Uses a fake microphone and a simulated MIDI port. No physical devices or network required.
+Also plays a simulated keyboard through the MIDI routes. Uses a fake microphone and simulated MIDI ports. No physical devices or network required.
 """
 import argparse
 import base64
@@ -49,14 +49,22 @@ CanvasRenderingContext2D.prototype.putImageData = function(d, ...at) {
     if (this.canvas.closest('.mirror')) window.drawn = d.data.slice();
     return put.call(this, d, ...at);
 };
-window.stats = {other:0, off:0, writes:[], errors:[], checks:0, upgrades:0, open:[], asked:{66:0, 70:0, 76:0}};
+window.stats = {other:0, off:0, writes:[], errors:[], checks:0, upgrades:0, open:[], asked:{66:0, 70:0, 76:0}, notes:[], late:[]};
 const stats = window.stats;
-const port = (id,name) => ({id,name,state:"connected",async open(){return this},async close(){return this}});
+function port(id, name) {
+    const ears = new Set(); let open = false;
+    return {id, name, state: "connected", async open() { open = true; return this }, async close() { open = false; return this },
+        addEventListener(_, f) { ears.add(f) }, removeEventListener(_, f) { ears.delete(f) },
+        hear(data) { if (open) { this.onmidimessage?.({data}); ears.forEach(f => f({data})) } }};
+}
+window.keys = port("k", "Arturia MiniLab mkII MIDI 1");
+window.plugKeys = () => { midi.inputs.set("k", keys); midi.outputs.set("ko", Object.assign(port("ko", keys.name), {send: () => stats.other++})); midi.onstatechange?.() };
+window.press = s => keys.hear(Uint8Array.from(s.split(" "), x => parseInt(x, 16)));
 const other = port("b","Keyboard Update");
 other.send = () => stats.other++;
 midi.inputs.set("bi",port("bi",other.name)); midi.outputs.set("bo",other);
 let input, output, identity, addr, loader=false, image;
-const receive = data => input.onmidimessage?.({data});
+const receive = data => input.hear(data);
 function ask() {
     const n = Math.min(4096, image.length-addr);
     const a = n > 0 ? addr : loader ? 0xf0000000 : 0xe0000000;
@@ -79,7 +87,9 @@ function paint() {
     for (const m of parts.splice(0, 400)) receive(m);
 }
 const speaks = () => {const b = bytes(window.display); return b[1] === 125 ? b[2] : 0};
+let writing = false;
 function answer(data) {
+    if (data[0] !== 240) { (writing || loader ? stats.late : stats.notes).push([...data].map(x => x.toString(16).padStart(2, "0")).join(" ")); return; }
     if (data[1] === 125) {
         stats.asked[data[2]]++;
         if (data[2] === 76) { if (atob(window.display.slice(0, 8)).charCodeAt(2) === 76) paint(); return; }
@@ -88,7 +98,7 @@ function answer(data) {
         return;
     }
     if (data[1] === 34 && data[2] === 36 && data.length === 6) {
-        stats.upgrades++;
+        stats.upgrades++; writing = true;
         if (window.refuses) { window.refuses = false; return; }
         const file = window.files[stats.writes.length];
         image = bytes(file).filter((_,i) => i >= 960 || i%48 !== 47); addr=0;
@@ -122,7 +132,7 @@ function answer(data) {
     }
 }
 function attach(name, id, twoPorts=false) {
-    identity=id;
+    identity=id; writing=false;
     input=port("i",twoPorts ? name : `MIDIIN2 (${name} 2)`); output=port("o",twoPorts ? name : `MIDIOUT2 (${name} 3)`);
     midi.inputs.delete("i2"); midi.outputs.delete("o2");
     if (twoPorts) {
@@ -134,7 +144,7 @@ function attach(name, id, twoPorts=false) {
     midi.inputs.set("i",input); midi.outputs.set("o",output);
     midi.onstatechange?.();
 }
-window.attach=attach;
+window.attach=attach; window.repaint=play;
 window.display=btoa(String.fromCharCode(...frame(82,[0,0,240,240,0,248,0])));
 attach("OM-1","FM-1_910");
 """
@@ -180,7 +190,7 @@ def main(args):
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=args.chrome, args=[
             "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"])
-        page = browser.new_page(color_scheme="dark")
+        page = browser.new_context(color_scheme="dark").new_page()
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.route("**/*", serve)
@@ -204,6 +214,82 @@ def main(args):
             print("Renamed ports, manual identification, reload: OK", flush=True)
 
             painted = page.evaluate("window.display")
+            page.evaluate("plugKeys()")
+            route = page.locator(".route", has=page.get_by_text("Arturia MiniLab mkII", exact=True))
+            route.wait_for()
+            def played(message, expected, to=page):
+                to.evaluate("m => { stats.notes = []; press(m); }", message)
+                to.wait_for_timeout(30)
+                assert to.evaluate("stats.notes") == expected, (message, to.evaluate("stats.notes"))
+            played("90 3c 64", [])
+            plays = route.get_by_role("button", name="Plays FM-1", exact=True)
+            plays.click()
+            wait("Play something to test it")
+            played("90 3c 64 40 50", ["90 3c 64", "90 40 50"])
+            wait("E4 · channel 1")
+            played("f0 22 24 00 00 f7 f0 00 20 6b 7f f7 fe", [])
+            route.get_by_label("From").select_option("1")
+            route.get_by_label("To").select_option("3")
+            page.wait_for_timeout(100)
+            played("99 24 64 90 3c 64", ["92 3c 64"])
+            if args.shots:
+                page.locator(".routes").screenshot(path=args.shots / "routes.png")
+            page.evaluate("stats.notes = []")
+            plays.click()
+            page.wait_for_function("() => stats.notes.join() === '82 3c 00'")
+            played("90 3c 64", [])
+            plays.click()
+            route.get_by_label("From").select_option("")
+            route.get_by_label("To").select_option("")
+            page.wait_for_timeout(100)
+            # The live screen and a route share the FM-1's ports, whichever ends first.
+            button("Show live screen").click()
+            wait("Live from the FM-1")
+            played("90 3c 64", ["90 3c 64"])
+            button("Stop mirroring").click()
+            page.wait_for_timeout(300)
+            played("80 3c 00", ["80 3c 00"])
+            button("Show live screen").click()
+            wait("Live from the FM-1")
+            plays.click()
+            page.wait_for_timeout(200)
+            page.evaluate("() => { window.drawn = null; repaint(); }")
+            page.wait_for_function("() => window.drawn")
+            button("Stop mirroring").click()
+            plays.click()
+            page.reload()
+            page.evaluate("() => { attach('Unknown Box', 'FM-1_920'); plugKeys(); }")
+            wait("USB · FM-1_920")
+            page.wait_for_timeout(300)
+            played("90 3c 64 80 3c 00", ["90 3c 64", "80 3c 00"])
+            # A second tab waits for its turn, stays silent while firmware is written, and never doubles a note.
+            tab = page.context.new_page()
+            tab.route("**/*", serve)
+            tab.add_init_script(PORTS)
+            tab.goto(origin + "/index.html#/unit")
+            tab.evaluate("() => { attach('Unknown Box', 'FM-1_920'); plugKeys(); }")
+            tab.get_by_text("Crate already does this in another tab.", exact=True).wait_for()
+            played("90 3c 64", [], tab)
+            played("90 3c 64", ["90 3c 64"])
+            tab.evaluate("""() => { navigator.locks.request('crate-install', () => new Promise(done => window.written = done)); new BroadcastChannel('crate').postMessage('install'); }""")
+            page.wait_for_timeout(200)
+            played("90 3e 64", [])
+            tab.evaluate("written()")
+            page.wait_for_timeout(200)
+            played("90 3e 64", ["90 3e 64"])
+            page.bring_to_front()                    # Chrome does not lay out a page behind another
+            button("On").click()
+            tab.get_by_text("Play something to test it", exact=True).wait_for()
+            played("90 3c 64", ["90 3c 64"], tab)
+            tab.close()
+            page.bring_to_front()
+            assert plays.get_attribute("aria-pressed") == "false"
+            plays.click()                            # one press starts it again
+            button("On").wait_for()
+            page.wait_for_timeout(300)
+            played("90 3c 64 80 3c 00", ["90 3c 64", "80 3c 00"])
+            page.evaluate("stats.off = 0")
+            print("MIDI routing: notes, channels, no SysEx, note-offs, shared ports, reload, two tabs: OK", flush=True)
             red = b"\xf8\x00" * 57600
             row = lambda y: bytes([240, 125, 70, 83, 1, y & 127, y >> 7, 0, 0, 127, 0, 112, 3, 113, 0, 112, 3, 247])
             tile = bytes([240, 125, 66, 83, 2, 0, 0, 0, 0, 112, 1, 112, 1, 0x73, 112, 0] + [0x6f, 127] * 28 + [247, 240, 125, 66, 83, 3, 247])
@@ -262,11 +348,11 @@ def main(args):
             }""")
             button("Record").click()
             page.get_by_text("None of these goes by the name of your FM-1", exact=False).wait_for()
-            assert page.locator(".panel .chip").count() > 0 and page.get_by_text("Stop 0:", exact=False).count() == 0
+            assert page.locator(".panel:not(.routes) .chip").count() > 0 and page.get_by_text("Stop 0:", exact=False).count() == 0
             page.evaluate("window.sound = 'pid.codes Test PID Analog Stereo'")
             button("Record").click()
             page.get_by_text("Stop 0:02", exact=True).click()
-            assert page.locator(".panel .chip").count() == 0
+            assert page.locator(".panel:not(.routes) .chip").count() == 0
             with page.expect_download() as save:
                 button("Save sound (WAV)").click()
             with wave.open(io.BytesIO(save.value.path().read_bytes())) as wav:
@@ -287,10 +373,18 @@ def main(args):
                 button("Install both steps").wait_for()
                 page.wait_for_function("() => window.stats.off === 3")
                 assert page.evaluate("stats.upgrades") == 0
+                # A key is held down, and played on during the whole install.
+                page.evaluate("() => { stats.notes = []; press('90 30 64'); window.playing = setInterval(() => press('90 3c 64 80 3c 00'), 7); }")
                 button("Install both steps").click()
+                page.wait_for_function("() => stats.upgrades === 1")
+                page.evaluate("window.before = stats.notes.slice()")
                 button("Done").wait_for(timeout=45000)
+                assert "80 30 00" in page.evaluate("before") and not page.evaluate("stats.late"), page.evaluate("stats.late.slice(0, 9)")
+                page.wait_for_timeout(300)
+                page.evaluate("() => { clearInterval(playing); stats.notes = []; }")
                 button("Done").click()
                 wait("USB · FM-1_910")
+                played("90 3c 64 80 3c 00", ["90 3c 64", "80 3c 00"])
                 assert page.evaluate("stats.writes") == ["FM-1_015", "FM-1_910"]
                 assert page.evaluate("stats.upgrades") == 4
                 print("V15 and target: both transfers verified, renamed return recognized", flush=True)
@@ -420,7 +514,7 @@ def main(args):
                 }""", timeout=30000)
                 assert button("Record").count() == 0
                 print("Preview runs, without a recorder", flush=True)
-            assert page.evaluate("stats.other") == 0 and not page.evaluate("stats.errors")
+            assert page.evaluate("stats.other") == 0 and not page.evaluate("stats.errors") and not page.evaluate("stats.late")
             assert not errors, errors
         except Exception:
             print(page.locator("body").inner_text()[:1800], page.evaluate("stats"), errors, flush=True)

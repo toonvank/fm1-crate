@@ -19,6 +19,15 @@ class WebMidi : Transport {
     private class Port(val desc: DeviceDesc, val input: dynamic, val output: dynamic)
     private var ports: Map<String, Port> = emptyMap()
     private val links = HashMap<Int, WebLink>()
+
+    /** One input or output, for [MidiHub]. [device]: the same for both sides of one device. */
+    class Socket(val key: String, val label: String, val port: dynamic, val device: String)
+    class Sockets(val sources: List<Socket> = emptyList(), val targets: List<Socket> = emptyList())
+    val sockets = MutableStateFlow(Sockets())
+    /** Ports that pass notes on. They stay open when an install or the live screen is done with them. */
+    val routed = ArrayList<Any>()
+    /** Closes a port that no longer passes notes on, unless something else of ours uses it. */
+    fun leave(port: Any) { routed.remove(port); if (ports.values.none { it.desc.id in links && (it.input === port || it.output === port) }) runCatching { port.asDynamic().close() } }
     private var nextId = 0
     /** A port closes in its own time. Opening it again before that is done would leave the new link deaf. */
     private var closing: Promise<Any?>? = null
@@ -80,7 +89,19 @@ class WebMidi : Transport {
         for ((k, p) in ports) if (next[k]?.desc?.id != p.desc.id) links.remove(p.desc.id)?.markLost()
         ports = next
         devices.value = next.values.map { it.desc }
+        val fm1 = next.values.filter { it.desc.looksLikeFm1() }
+        fun sockets(all: List<dynamic>): List<Socket> {
+            // "Midi Through" is Linux itself. An FM-1 that waits for firmware gets no notes.
+            val l = all.filter { p -> !(p.name as String?).orEmpty().startsWith("Midi Through") && next.values.none { it.desc.isLoader && (it.input === p || it.output === p) } }
+            fun mine(p: dynamic) = fm1.any { it.input === p || it.output === p }
+            return routeKeys(l) { if (mine(it)) ROUTE_FM1 else plain(it.name) }.map { (k, p) ->
+                Socket(k, if (k == ROUTE_FM1) "FM-1" else if (k.startsWith("$ROUTE_FM1 #")) "FM-1 " + k.substringAfter(' ') else k, p, if (mine(p)) ROUTE_FM1 else plain(p.name))
+            }
+        }
+        sockets.value = Sockets(sockets(list(access.inputs)), sockets(list(access.outputs)))
     }
+    /** Without what Windows and Linux put around a name: "MIDIIN2 (…)", "… MIDI 1". */
+    private fun plain(n: dynamic): String = ((n as String?) ?: "?").trim().replace(Regex("^MIDI(IN|OUT)\\d* \\((.*)\\)$"), "$2").removeSuffix(" MIDI 1")
     /** Windows adds "MIDIIN2 (…)" and "MIDIOUT2 (…)" around names. */
     private fun base(n: dynamic, level: Int): String {
         val name = (n as String?).orEmpty().trim().lowercase()
@@ -116,7 +137,7 @@ class WebMidi : Transport {
     }
 
     private fun closePair(p: Port) {
-        val closes = listOf(p.input, p.output).mapNotNull { port ->
+        val closes = listOf(p.input, p.output).filter { port -> routed.none { it === port } }.mapNotNull { port ->
             runCatching { port.close().unsafeCast<Promise<Any?>>().catch { null } }.getOrNull()
         }
         closing = Promise.all(closes.toTypedArray())

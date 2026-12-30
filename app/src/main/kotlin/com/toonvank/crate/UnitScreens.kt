@@ -68,6 +68,7 @@ fun UnitScreen(vm: CrateViewModel) {
             for (l in Recovery.forProbe(p, false, left != null)) Text(l, style = MaterialTheme.typography.bodyMedium)
             TextButton({ c.web("$HUB_URL/tools/rescue/") }) { Text("Rescue guide") }
         }
+        MidiPanel(vm.midiHub)
         if (vm.flow == null && vm.studio == null && vm.stack.isEmpty()) UsbRecorder(vm)
         if (r != null) Panel {
             if (e != null) Cover(e, (if (lying()) Modifier.height(150.dp) else Modifier.fillMaxWidth()).aspectRatio(1.5f).clip(RoundedCornerShape(24.dp)))

@@ -202,6 +202,7 @@ object Crate {
     var newChip by mutableStateOf(when (Prefs["chip"]) { "new" -> true; "old" -> false; else -> null }); private set
     fun chip(v: Boolean?) { newChip = v; Prefs["chip"] = when (v) { true -> "new"; false -> "old"; null -> null } }
     val midi = WebMidi()
+    val midiHub = MidiHub(midi, scope)
     var flow by mutableStateOf<Flow?>(null); private set
     private var awake: dynamic = null
     private var release: (() -> Unit)? = null
@@ -216,11 +217,12 @@ object Crate {
             return PhonePower.check((b.level as Double * 100).toInt(), b.charging as Boolean)
         }
         override fun begin() {
+            midiHub.install()
             if (onDesktop) Desktop.busy(true)
             window.onbeforeunload = { it.preventDefault(); "The FM-1 is being written" }
             scope.launch { runCatching { val w: Any = dyn(window.navigator.asDynamic().wakeLock.request("screen")); if (window.onbeforeunload == null) w.asDynamic().release() else awake = w } }
         }
-        override fun end() { if (onDesktop) Desktop.busy(false); window.onbeforeunload = null; runCatching { awake?.release() }; awake = null; release?.invoke(); release = null; scope.launch { rescan() } }
+        override fun end() { midiHub.installed(); if (onDesktop) Desktop.busy(false); window.onbeforeunload = null; runCatching { awake?.release() }; awake = null; release?.invoke(); release = null; scope.launch { rescan() } }
         override fun installed(r: InstallRecord) = edit { it.installed(r) }
     }
     val installer = Installer(scope, midi, InstallJournal(::now, { Prefs["install"] }) { Prefs["install"] = it }, host, { catalog }, { newChip }, ::now)

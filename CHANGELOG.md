@@ -1,6 +1,11 @@
 # Changelog
 
-## 0.4.1 (30 December 2026)
+## 0.5.0 (30 December 2026)
+
+**MIDI routing.** Play your FM-1 from another keyboard, pads or a sequencer, without a second app. Connect both, open **My FM-1** and press **Plays FM-1**
+under your keyboard. Any MIDI device can play any other, from one channel or all of them, to another channel if you like. Crate remembers it for the next
+time you plug them in, also when the FM-1 has a new name because of a new firmware. On Android it goes on with the screen off and in other apps, with a Stop button in the
+notification. Notes that sound end when you unplug the keyboard. Nothing is passed on while a firmware is installed, and system-exclusive messages never are.
 
 **Live screen patches (experimental).** When **My FM-1 → Show live screen** gets no picture from a supported firmware,
 Crate offers to install a modified copy. It names the release, waits for confirmation, rechecks the USB port and firmware,

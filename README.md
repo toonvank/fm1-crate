@@ -10,7 +10,7 @@
 **[Open it in your browser](https://toonvank.github.io/fm1-crate/app/)**, or get it for Android, Windows, Mac or Linux.
 
 An app for finding, trying and installing community firmwares on the **M-VAVE FM-1**, for keeping track of the ones you like,
-and for seeing the FM-1's little screen as large as your monitor.
+for seeing the FM-1's little screen as large as your monitor, and for playing it from another keyboard.
 
 <p>
 <img src="docs/screenshots/discover.webp" width="24%" alt="Discover: trending and new firmwares with their pictures">
@@ -68,6 +68,22 @@ The patch is unavailable for stock V15 and untested releases.
 
 Live viewing and patching have been tested with simulated USB and firmware running in an emulator. Hardware testing is still needed.
 
+## Play it from another keyboard
+
+<img src="docs/screenshots/midi.webp" width="100%" alt="MIDI routing in My FM-1: an Arturia MiniLab mkII plays the FM-1">
+
+Connect your MIDI keyboard, pads or sequencer to the same phone or computer as the FM-1. A phone needs a USB hub for that. Open **My FM-1**, and under your
+keyboard press **Plays FM-1**. Play a key: what Crate hears is written below it.
+
+- **Any device to any other**, also from the FM-1 to another synth. Pick one channel to listen to, and the channel it goes out on.
+- **Remembered.** Next time you plug them in it works by itself, also after you installed other firmware.
+- **On Android it goes on** with the screen off or another app in front. The notification has a Stop button. On a computer it goes on while Crate is open.
+- **No stuck notes.** Unplug the keyboard or switch a route off, and what still sounds ends.
+- **Safe with installs.** Crate passes nothing on while it writes firmware, and never passes on system-exclusive messages.
+
+Which knobs and pads do something depends on the firmware on your FM-1. Close other MIDI apps first: on Android and Windows only one can have the FM-1.
+Crate does not search for Bluetooth keyboards. This has been tested with simulated devices, not yet with a real keyboard and FM-1.
+
 ## Get it
 
 Android 8 or newer, 64-bit. [Obtainium](https://github.com/ImranR98/Obtainium) and [ObtainX](https://github.com/bikram-agarwal/ObtainX) install Crate
@@ -90,6 +106,7 @@ For F-Droid, Crate has [its own repository](https://toonvank.github.io/fm1-crate
 | Try a firmware | yes | yes, also with the computer's keys | yes, also with the computer's keys |
 | Record your FM-1 over USB, as WAV | yes | yes | yes |
 | See your FM-1's screen live | with firmware that sends it | with firmware that sends it, also filling the monitor | with firmware that sends it, also filling the monitor |
+| Play your FM-1 from another MIDI keyboard | yes, also in the background | yes | in Chrome, Edge or Firefox on a computer |
 | Studio: cut, fade, loop, tape video | yes | not yet | not yet |
 | Install over USB | yes | yes | in Chrome, Edge or Firefox on a computer |
 | Same collection on all devices | one file, by itself | the same file, by itself | save and open it yourself |
@@ -116,6 +133,7 @@ For F-Droid, Crate has [its own repository](https://toonvank.github.io/fm1-crate
 - **Show live screen.** See the physical display over USB MIDI, with [firmware that sends it](#your-fm-1-on-a-big-monitor). Crate tries the supported
   screen protocols. Viewing is read-only. Adding live screen to a firmware always requires a separate confirmation.
   Leaving My FM-1 or starting an install stops the viewer. Close other programs that use the FM-1's MIDI port first.
+- **MIDI routing.** [Play it from another keyboard](#play-it-from-another-keyboard), pads or a sequencer.
 - **Record.** Press **Record** on the tape deck. The FM-1's firmware must send its sound over USB; not every firmware does. Android and browsers call
   this microphone access. Crate finds your FM-1 among the inputs by itself, and never records another one unless you pick it.
   Only the input you chose is recorded, up to 10 minutes. Leaving the page ends the take. On the web and desktop, save your takes before you close Crate.

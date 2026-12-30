@@ -275,9 +275,10 @@ class CrateViewModel(private val app: Application) : AndroidViewModel(app) {
     /** true: the newer flash chip (sold since autumn 2026), false: the first one, null: not known. */
     var newChip by mutableStateOf(when (prefs.getString("chip", null)) { "new" -> true; "old" -> false; else -> null }); private set
     fun chip(v: Boolean?) { newChip = v; prefs.edit().putString("chip", when (v) { true -> "new"; false -> "old"; null -> null }).apply() }
-    private val midi = MidiTransport(app)
+    private val midi = (app as CrateApp).midi
+    val midiHub = (app as CrateApp).hub
     private val sim = Simulated.transport(AppScope.scope)
-    private val host = PhoneHost(app, packages, { catalog }, { Simulated.expect(it) }) { r -> edit { it.installed(r) }; rescan() }
+    private val host = PhoneHost(app, packages, { catalog }, midiHub, { Simulated.expect(it) }) { r -> edit { it.installed(r) }; rescan() }
     val installer = Installer(AppScope.scope, sim ?: midi, phoneJournal(app), host, { catalog }, { newChip }, ::now)
     val flow get() = host.flow
     var probe by mutableStateOf<Probe?>(null); private set

@@ -280,6 +280,7 @@ fun MyUnit() {
     if (c.flow == null) {
         val usb = remember { UsbRecorderState() }
         if (p is Probe.Running && !c.probing) UsbScreen(p.identity) { usb.recording != null || usb.busy }
+        if (c.midiOn) MidiPanel(c.midiHub)
         UsbRecorder(usb)
     }
     Takes()
