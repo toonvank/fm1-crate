@@ -121,5 +121,6 @@ dialog { border: 0; padding: 0; background: var(--low); color: inherit; border-r
   .searchbar .btn { font-size: 0; gap: 0; padding: 0 16px; } .next { flex-direction: column; align-items: stretch; border-radius: 28px; } .actions .btn { flex: 1; } .unit { padding: 12px; border-radius: 26px; } .pads { gap: 5px; } .pad { font-size: .64rem; min-height: 42px; } .piano { height: 130px; } .toast { bottom: 90px; } .volume input { width: 80px; } .dig { border-radius: 32px; gap: 14px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } .card:hover { translate: none; } }
-.usb-screen .mirror { align-self: center; width: min(100%, 70vh, 720px); aspect-ratio: 1; background: black; border-radius: 12px; overflow: hidden; }
-.usb-screen canvas { width: 100%; height: 100%; image-rendering: pixelated; }
+.usb-screen .mirror { align-self: center; width: min(100%, 75vh); aspect-ratio: 1; background: black; border-radius: 12px; overflow: hidden; }
+.usb-screen .mirror:fullscreen { width: 100vw; height: 100vh; aspect-ratio: auto; border-radius: 0; cursor: none; }
+.usb-screen canvas { display: block; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
