@@ -14,7 +14,7 @@
       }
     },
     "address": "https://toonvank.github.io/fm1-crate/fdroid/repo",
-    "timestamp": 1798638629000,
+    "timestamp": 1798645567000,
     "categories": {
       "Connectivity": {
         "name": {
@@ -31,14 +31,14 @@
   "packages": {
     "com.toonvank.crate": {
       "metadata": {
-        "added": 1798638628000,
+        "added": 1798645566000,
         "categories": [
           "Multimedia",
           "Connectivity"
         ],
         "changelog": "https://github.com/toonvank/fm1-crate/blob/main/CHANGELOG.md",
         "issueTracker": "https://github.com/toonvank/fm1-crate/issues",
-        "lastUpdated": 1798638628000,
+        "lastUpdated": 1798645567000,
         "license": "GPL-3.0-only",
         "sourceCode": "https://github.com/toonvank/fm1-crate",
         "screenshots": {
@@ -46,38 +46,43 @@
             "en-US": [
               {
                 "name": "/com.toonvank.crate/en-US/phoneScreenshots/1.jpg",
-                "sha256": "bfcebcaed6bfb17549cccb97c30dba6944a87aeee6a4b8547e42e9106f42515a",
-                "size": 77647
+                "sha256": "0fe85a04b542ef8e562e5d4ca7dafa11f5d3cd0fe87355309e4c299b6ef0403e",
+                "size": 77301
               },
               {
                 "name": "/com.toonvank.crate/en-US/phoneScreenshots/2.jpg",
-                "sha256": "b10f8009f2bc1598a44262db03968338ef1af9327d2fd338c08fdd35cc4259a3",
-                "size": 78295
+                "sha256": "f6464c68cd4c8ec75f068b831a22b376834f74b8fe2c2fe1dafe2ee301a968b2",
+                "size": 84778
               },
               {
                 "name": "/com.toonvank.crate/en-US/phoneScreenshots/3.jpg",
-                "sha256": "588100763c70e7d4f96f984eb87e931a9f4690981ad0576485bd0d404204c8bd",
-                "size": 56858
+                "sha256": "0c329af7d565c7e9ab6941b6be01b14a91a5f89305a022954ce181689f82c94e",
+                "size": 62288
               },
               {
                 "name": "/com.toonvank.crate/en-US/phoneScreenshots/4.jpg",
-                "sha256": "bf3e44b8369eaf03edc538b1ceb9bb61a63a4f05bf105a19f256e5ce68a4d919",
-                "size": 50219
+                "sha256": "86e279851d228c9bf728d0242fe9dc3a9abbb3f24311e3094af7b4151700e9d1",
+                "size": 96610
               },
               {
                 "name": "/com.toonvank.crate/en-US/phoneScreenshots/5.jpg",
-                "sha256": "36d58acfce1c0afb653d1722f9416a1b01d4a1ba6db449afe459b233260afbad",
-                "size": 39818
+                "sha256": "d8391c18e7ecf174fa96a8358228f90ee411f16fe51855859e1b0eebefceac21",
+                "size": 67473
               },
               {
                 "name": "/com.toonvank.crate/en-US/phoneScreenshots/6.jpg",
-                "sha256": "2ebe50aa588cc2fcdabd78988af02fdcc633983b64517b11869e9f3e7ecf3972",
-                "size": 30279
+                "sha256": "e087f13fea1cd7abd2a3a90e4b931e83f6ee56aa886772f30dba6dd1f935f362",
+                "size": 41125
               },
               {
                 "name": "/com.toonvank.crate/en-US/phoneScreenshots/7.jpg",
-                "sha256": "d97bc6ff9050929e418c0984798bb386c128cf9b7f6e747761073996f950b977",
-                "size": 43460
+                "sha256": "a58402beef89554cc75f2144699d2cf0c43ad419bc28032e092cc8c64f64e1cb",
+                "size": 48996
+              },
+              {
+                "name": "/com.toonvank.crate/en-US/phoneScreenshots/8.jpg",
+                "sha256": "6f7485d2d9b339397c0df6b679ec615ad809727ca8c160360cb7c102a1809a12",
+                "size": 59487
               }
             ]
           }
@@ -90,7 +95,7 @@
           "en-US": "Find, try, collect and install community firmwares for the M-VAVE FM-1 synth"
         },
         "description": {
-          "en-US": "FM-1 Crate is for owners of the M-VAVE FM-1 pocket synth, and for anyone curious about it. It shows more than 500 community firmwares from The Firmware Hub, with pictures.\n\n* Discover: trending, new, recently updated, hidden gems, and filters you can save\n* Try it: runs the firmware on your phone, with its screen, sound, knobs and keys. No FM-1 needed\n* Wishlist, queue, ratings, notes and a history of what you installed\n* Install over USB, and go back to the official firmware\n* Sync through one file you own, in a place you choose\n* No ads, no analytics, no account needed\n\nInstalling firmware is at your own risk. It has been tested against a simulated FM-1, not yet on a real one.\n\nThe firmwares are made by many different people, each under its own licence, and some are not free software. The app downloads one only when you ask for it. FM-1 Crate is not affiliated with M-VAVE.\n"
+          "en-US": "FM-1 Crate is for owners of the M-VAVE FM-1 pocket synth, and for anyone curious about it. It shows more than 600 community firmwares from The Firmware Hub, with pictures.\n\n* Discover: trending, new, recently updated, hidden gems, and filters you can save\n* Try it: runs the firmware on your phone, with its screen, sound, knobs and keys. No FM-1 needed\n* See the FM-1's own screen live on your phone, with firmware that sends it\n* Record your FM-1 over USB, and cut the take in the studio\n* Wishlist, queue, ratings, notes and a history of what you installed\n* Install over USB, and go back to the official firmware\n* Sync through one file you own, in a place you choose\n* No ads, no analytics, no account needed\n\nInstalling firmware is at your own risk. It has been tested against a simulated FM-1, not yet on a real one.\n\nThe firmwares are made by many different people, each under its own licence, and some are not free software. The app downloads one only when you ask for it. FM-1 Crate is not affiliated with M-VAVE.\n"
         },
         "icon": {
           "en-US": {
@@ -102,8 +107,62 @@
         "preferredSigner": "9b29ec3be89719d613f961309f372a5635c8e3876c0f9569ece4e405d2f1c3c2"
       },
       "versions": {
+        "e4f0a641260dfe148c3e7e735464ca00813c9c22c14c118ccbd413c4361add10": {
+          "added": 1798645567000,
+          "file": {
+            "name": "/fm1-crate-0.4.0.apk",
+            "sha256": "e4f0a641260dfe148c3e7e735464ca00813c9c22c14c118ccbd413c4361add10",
+            "size": 10200595
+          },
+          "manifest": {
+            "nativecode": [
+              "arm64-v8a",
+              "x86_64"
+            ],
+            "versionName": "0.4.0",
+            "versionCode": 4,
+            "usesSdk": {
+              "minSdkVersion": 26,
+              "targetSdkVersion": 36
+            },
+            "signer": {
+              "sha256": [
+                "9b29ec3be89719d613f961309f372a5635c8e3876c0f9569ece4e405d2f1c3c2"
+              ]
+            },
+            "usesPermission": [
+              {
+                "name": "android.permission.INTERNET"
+              },
+              {
+                "name": "android.permission.ACCESS_NETWORK_STATE"
+              },
+              {
+                "name": "android.permission.WAKE_LOCK"
+              },
+              {
+                "name": "android.permission.FOREGROUND_SERVICE"
+              },
+              {
+                "name": "android.permission.FOREGROUND_SERVICE_SPECIAL_USE"
+              },
+              {
+                "name": "android.permission.POST_NOTIFICATIONS"
+              },
+              {
+                "name": "android.permission.RECORD_AUDIO"
+              },
+              {
+                "name": "android.permission.RECEIVE_BOOT_COMPLETED"
+              },
+              {
+                "name": "com.toonvank.crate.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+              }
+            ]
+          }
+        },
         "bf8f8ee3a43dd72eec767b36b7bcb62eeb8602ecedc036ffb0ffc1fc849a1557": {
-          "added": 1798638628000,
+          "added": 1798645567000,
           "file": {
             "name": "/fm1-crate-0.3.0.apk",
             "sha256": "bf8f8ee3a43dd72eec767b36b7bcb62eeb8602ecedc036ffb0ffc1fc849a1557",
@@ -157,7 +216,7 @@
           }
         },
         "4f1ae40d5d1193651786bcc8ec463edac4cc9aad2f95cb2dce2ca870dcabfff2": {
-          "added": 1798638628000,
+          "added": 1798645566000,
           "file": {
             "name": "/fm1-crate-0.2.0.apk",
             "sha256": "4f1ae40d5d1193651786bcc8ec463edac4cc9aad2f95cb2dce2ca870dcabfff2",
@@ -208,7 +267,7 @@
           }
         },
         "fff5c4044ed745b5a2e9cc004fa042b2fef6a54fe8ba032f954be4c48f4ef4cc": {
-          "added": 1798638628000,
+          "added": 1798645566000,
           "file": {
             "name": "/fm1-crate-0.1.0.apk",
             "sha256": "fff5c4044ed745b5a2e9cc004fa042b2fef6a54fe8ba032f954be4c48f4ef4cc",
