@@ -15,8 +15,9 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.resume
 
 /** [Transport] over android.media.midi (USB-MIDI host). The unit re-enumerates during an update; we re-scan. */
-class MidiTransport(context: Context, private val aliases: () -> Set<String> = { emptySet() }) : Transport {
+class MidiTransport(context: Context) : Transport {
     private val mm = context.getSystemService(Context.MIDI_SERVICE) as MidiManager
+    private val prefs = context.getSharedPreferences("midi", Context.MODE_PRIVATE)
     private val main = Handler(Looper.getMainLooper())
     val devices = MutableStateFlow<List<Pair<MidiDeviceInfo, DeviceDesc>>>(emptyList())
     private val links = ConcurrentHashMap<Int, MidiLink>()
@@ -34,13 +35,17 @@ class MidiTransport(context: Context, private val aliases: () -> Set<String> = {
         val p = info.properties
         val name = p.getString(MidiDeviceInfo.PROPERTY_NAME) ?: p.getString(MidiDeviceInfo.PROPERTY_PRODUCT) ?: "?"
         val usb = runCatching { p.getParcelable<UsbDevice>(MidiDeviceInfo.PROPERTY_USB_DEVICE) }.getOrNull()
-        // Some units enumerate under another name; the user can tell us a device is an FM-1.
-        val shown = if (name in aliases()) "FM-1 ($name)" else name
-        return DeviceDesc(shown, usb?.vendorId, usb?.productId, info.id)
+        return DeviceDesc(name, usb?.vendorId, usb?.productId, info.id, prefs.getBoolean("fm1:$name", false))
+    }
+
+    override fun learned(d: DeviceDesc) {
+        if (d.name.isBlank() || d.name == "?") return
+        prefs.edit().putBoolean("fm1:${d.name}", true).apply()
+        refresh()
     }
 
     @Suppress("DEPRECATION")
-    fun refresh() { devices.value = mm.devices.filter { it.inputPortCount > 0 && it.outputPortCount > 0 }.map { it to describe(it) } }
+    fun refresh() { devices.value = mm.devices.filter { it.type == MidiDeviceInfo.TYPE_USB && it.inputPortCount > 0 && it.outputPortCount > 0 }.map { it to describe(it) } }
 
     override suspend fun list(): List<DeviceDesc> = devices.value.map { it.second }
 
@@ -49,6 +54,7 @@ class MidiTransport(context: Context, private val aliases: () -> Set<String> = {
     override suspend fun open(timeoutMs: Long, match: (DeviceDesc) -> Boolean): SysexLink? = withTimeoutOrNull(timeoutMs) {
         var link: SysexLink? = null
         while (link == null) {
+            refresh()
             val cand = devices.value.firstOrNull { match(it.second) }
             if (cand != null) link = openInfo(cand.first)
             if (link == null) delay(250)
@@ -64,7 +70,7 @@ class MidiTransport(context: Context, private val aliases: () -> Set<String> = {
             val inPort = dev.openInputPort(0)
             val outPort = dev.openOutputPort(0)
             if (inPort == null || outPort == null) { runCatching { inPort?.close(); outPort?.close(); dev.close() }; null }
-            else MidiLink(dev, inPort, outPort, describe(info)).also { links[info.id] = it }
+            else MidiLink(dev, inPort, outPort, describe(info)) { links.remove(info.id) }.also { links[info.id] = it }
         }
     } catch (e: CancellationException) { throw e
     } catch (e: Exception) { refresh(); null }
@@ -73,7 +79,7 @@ class MidiTransport(context: Context, private val aliases: () -> Set<String> = {
     fun describeAll(): List<DeviceDesc> = devices.value.map { it.second }
 }
 
-class MidiLink(private val device: MidiDevice, private val inPort: MidiInputPort, private val outPort: MidiOutputPort, override val desc: DeviceDesc? = null) : SysexLink {
+class MidiLink(private val device: MidiDevice, private val inPort: MidiInputPort, private val outPort: MidiOutputPort, override val desc: DeviceDesc, private val onClose: () -> Unit) : SysexLink {
     private val rx = Channel<ByteArray>(Channel.UNLIMITED)
     private val lostSig = CompletableDeferred<Unit>()
     @Volatile private var lost = false
@@ -119,5 +125,5 @@ class MidiLink(private val device: MidiDevice, private val inPort: MidiInputPort
         return null
     }
 
-    override fun close() { runCatching { outPort.close(); inPort.close(); device.close() } }
+    override fun close() { onClose(); runCatching { outPort.close() }; runCatching { inPort.close() }; runCatching { device.close() } }
 }

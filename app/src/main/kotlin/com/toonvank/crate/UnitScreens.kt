@@ -45,21 +45,32 @@ fun UnitScreen(vm: CrateViewModel) {
         vm.probing -> "Looking…"
         p is Probe.Running -> "Connected"
         p is Probe.InUpdateMode -> "Waiting for firmware"
+        p is Probe.Multiple -> "Several MIDI ports found"
         p is Probe.Silent -> "Connected, but not answering"
         else -> "Not connected"
     }
-    RecordingsSheet(vm)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), Arrangement.spacedBy(14.dp)) {
         Title("My FM-1", status) {
-            FilledTonalIconButton(vm::check, enabled = !vm.probing) { if (vm.probing) LoadingIndicator(Modifier.size(24.dp)) else Icon(Icons.Rounded.Refresh, "Check again") }
+            FilledTonalIconButton({ vm.check() }, enabled = !vm.probing) { if (vm.probing) LoadingIndicator(Modifier.size(24.dp)) else Icon(Icons.Rounded.Refresh, "Check again") }
         }
         if (left != null && p !is Probe.Running) Panel(color = MaterialTheme.colorScheme.errorContainer) {
             Text("${left.title} was not finished", style = MaterialTheme.typography.titleLarge)
             Text("Leave the FM-1 switched on and connected, then finish the install.")
             Button(vm.installer::resume) { Text("Finish the install") }
         }
+        if (p is Probe.Running && !vm.probing && vm.flow == null) UsbScreen(vm, p.identity)
+        if (p is Probe.NotFound && !vm.probing && vm.others.isNotEmpty()) Panel {
+            Text("Is your FM-1 one of these?", style = MaterialTheme.typography.titleLarge)
+            Text("Choose its USB name. Crate remembers it only if it answers as an FM-1.")
+            for (device in vm.others) FilledTonalButton({ vm.check(device) }) { Text("${device.name} is my FM-1") }
+        }
+        if (p !is Probe.Running && !vm.probing) Panel(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            for (l in Recovery.forProbe(p, false, left != null)) Text(l, style = MaterialTheme.typography.bodyMedium)
+            TextButton({ c.web("$HUB_URL/tools/rescue/") }) { Text("Rescue guide") }
+        }
+        if (vm.flow == null && vm.studio == null && vm.stack.isEmpty()) UsbRecorder(vm)
         if (r != null) Panel {
-            if (e != null) Cover(e, Modifier.fillMaxWidth().aspectRatio(1.5f).clip(RoundedCornerShape(24.dp)))
+            if (e != null) Cover(e, (if (lying()) Modifier.height(150.dp) else Modifier.fillMaxWidth()).aspectRatio(1.5f).clip(RoundedCornerShape(24.dp)))
             Text(if (p is Probe.Running) "On it now" else "Last known", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             Text(r.name, style = MaterialTheme.typography.headlineMedium)
             Text(listOfNotNull(version(r.version), "since ${date(r.at)}", r.product).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -71,16 +82,11 @@ fun UnitScreen(vm: CrateViewModel) {
                 }
             }
         }
-        if (p !is Probe.Running) Panel(color = MaterialTheme.colorScheme.surfaceContainerLow) {
-            for (l in Recovery.forProbe(p, false, left != null)) Text(l, style = MaterialTheme.typography.bodyMedium)
-            TextButton({ c.web("$HUB_URL/tools/rescue/") }) { Text("Rescue guide") }
-        }
         if (vm.updates.isNotEmpty()) {
             Section("New versions")
             for (u in vm.updates) Line(vm, u.entry, "${u.from ?: "?"} → ${u.entry.version}") { Button({ vm.install(u.entry) }) { Text("Update") } }
         }
         Section("More")
-        if (vm.recordings.isNotEmpty()) Action(Icons.Rounded.GraphicEq, "Recordings", "${vm.recordings.size} from your previews, to play and share") { vm.showRecordings = true }
         Action(Icons.Rounded.Restore, "Back to the official V15", "M-VAVE's own file, checked byte for byte") { vm.installer.prepareStock() }
         Action(Icons.Rounded.UploadFile, "Install a .fwsc file", "Your own build, or one that is not on the hub") { preview = false; pick.launch(arrayOf("*/*")) }
         if (Emulator.available) Action(Icons.Rounded.PlayArrow, "Try a .fwsc file", "Runs on this phone, without an FM-1") { preview = true; pick.launch(arrayOf("*/*")) }

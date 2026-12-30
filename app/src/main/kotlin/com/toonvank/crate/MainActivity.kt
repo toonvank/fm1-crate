@@ -53,6 +53,9 @@ private fun badge(vm: CrateViewModel, t: Tab): String? = when (t) {
 }.takeIf { it > 0 }?.toString()
 
 @Composable
+private fun TabIcon(vm: CrateViewModel, t: Tab) = BadgedBox({ badge(vm, t)?.let { Badge { Text(it) } } }) { Icon(t.icon, null) }
+
+@Composable
 fun Root(vm: CrateViewModel) {
     val snack = remember { SnackbarHostState() }
     val grid = rememberLazyGridState()
@@ -66,21 +69,27 @@ fun Root(vm: CrateViewModel) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         AnimatedContent(vm.stack.lastOrNull(), transitionSpec = { (fadeIn() + scaleIn(initialScale = .94f)) togetherWith fadeOut() }, label = "screen") { s ->
             when (s) {
-                null -> Scaffold(bottomBar = {
-                    ShortNavigationBar {
-                        for (t in Tab.entries) ShortNavigationBarItem(
-                            selected = vm.tab == t, onClick = { vm.tab = t },
-                            icon = { BadgedBox({ badge(vm, t)?.let { Badge { Text(it) } } }) { Icon(t.icon, null) } },
-                            label = { Text(t.label) },
-                        )
-                    }
-                }) { pad ->
-                    Box(Modifier.padding(bottom = pad.calculateBottomPadding())) {
-                        when (vm.tab) {
-                            Tab.DISCOVER -> DiscoverScreen(vm, grid)
-                            Tab.QUEUE -> QueueScreen(vm)
-                            Tab.SHELF -> ShelfScreen(vm)
-                            Tab.UNIT -> UnitScreen(vm)
+                null -> {
+                    val lying = lying()
+                    Row(if (lying) Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)) else Modifier.fillMaxSize()) {
+                        if (lying) NavigationRail(windowInsets = WindowInsets.statusBars) {
+                            Spacer(Modifier.weight(1f))
+                            for (t in Tab.entries) NavigationRailItem(vm.tab == t, { vm.tab = t }, { TabIcon(vm, t) }, label = { Text(t.label) })
+                            Spacer(Modifier.weight(1f))
+                        }
+                        Column(Modifier.weight(1f)) {
+                            // One place in the tree both ways, so turning the phone does not end a recording.
+                            Box(Modifier.weight(1f).fillMaxWidth()) {
+                                when (vm.tab) {
+                                    Tab.DISCOVER -> DiscoverScreen(vm, grid)
+                                    Tab.QUEUE -> QueueScreen(vm)
+                                    Tab.SHELF -> ShelfScreen(vm)
+                                    Tab.UNIT -> UnitScreen(vm)
+                                }
+                            }
+                            if (!lying) ShortNavigationBar {
+                                for (t in Tab.entries) ShortNavigationBarItem(vm.tab == t, { vm.tab = t }, { TabIcon(vm, t) }, { Text(t.label) })
+                            }
                         }
                     }
                 }
@@ -90,6 +99,7 @@ fun Root(vm: CrateViewModel) {
                 Screen.Settings -> SettingsScreen(vm)
             }
         }
+        vm.studio?.let { StudioScreen(vm, it) }
         Box(Modifier.fillMaxSize().navigationBarsPadding(), Alignment.BottomCenter) { SnackbarHost(snack) }
         vm.flow?.let { InstallScreen(vm, it) }
     }

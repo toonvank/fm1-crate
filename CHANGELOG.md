@@ -1,11 +1,25 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (30 December 2026)
 
-The web and desktop versions find an FM-1 that runs OM-1 or KRIECHSTROM, which give it a name of their own. Other names are remembered after an
-install, or when you choose the device on the My FM-1 page.
+The recorder moved from the previews to your own FM-1: a tape deck on My FM-1 records the sound the synth sends over USB, as a stereo WAV, on Android,
+on the web and on the desktop. The firmware on the FM-1 must send its sound over USB. Crate never falls back to a microphone. Previews can no longer be
+recorded; the takes you made of them on Android stay in the studio.
 
-An install that goes through the official V15 says why.
+See your FM-1's screen live on My FM-1, when its firmware has fm1-base's screen mirror switched on.
+
+A studio on Android for your takes: turning reels and meters, the waveform, cut, loop and fades, and a video of the tape to share.
+
+Crate finds an FM-1 whose firmware gives it another name, such as OM-1, KRIECHSTROM, Optimist, SLOOP, Melodee or LOOM-8. Not in that list? Choose it on
+My FM-1: Crate asks it who it is, and remembers the name.
+
+Previews on Android crackle less on slower phones: they stay on the phone's fast cores, and hold more sound ready each time the phone could not keep
+up. A firmware that asks more than the phone can do still crackles; the load is shown under its name.
+
+Android has a layout for a phone on its side: the preview's screen beside its knobs and keys, and the tape deck beside its buttons.
+
+A switch between two custom firmwares now says beforehand that it takes two writes, and why. Crate looks once more whether the same firmware is still
+on the FM-1 before it writes, does not write when several are connected, and only calls an install done when the FM-1 confirms it.
 
 ## 0.2.0 (23 December 2026)
 

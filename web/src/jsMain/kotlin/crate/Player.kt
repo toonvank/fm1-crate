@@ -6,9 +6,6 @@ import kotlinx.browser.window
 import kotlinx.coroutines.*
 import org.khronos.webgl.*
 import org.w3c.dom.*
-import org.w3c.dom.url.URL
-import org.w3c.files.Blob
-import org.w3c.files.BlobPropertyBag
 
 private const val RATE = 44_100
 
@@ -31,9 +28,10 @@ class Player(private val pkg: ByteArray, private val newChip: Boolean, private v
 
     suspend fun start() {
         try {
-            val options = js("({latencyHint:'interactive'})"); options.sampleRate = RATE
+            // The emulator runs in the audio thread: a little more time per turn takes up its uneven work.
+            val options = js("({latencyHint:'balanced'})"); options.sampleRate = RATE
             ctx = js("new AudioContext(options)")
-            dyn<Unit>(ctx.audioWorklet.addModule("emu/worklet.js")); dyn<Unit>(ctx.audioWorklet.addModule("emu/tap.js"))
+            dyn<Unit>(ctx.audioWorklet.addModule("emu/worklet.js"))
             val wasm = wasm ?: window.fetch("emu/fm1_web.wasm").await().arrayBuffer().await().also { wasm = it }
             node = worklet("fm1", js("({numberOfInputs:0,outputChannelCount:[2]})"))
             gain = ctx.createGain(); volume(volume)
@@ -82,92 +80,11 @@ class Player(private val pkg: ByteArray, private val newChip: Boolean, private v
     fun turn(enc: Int, clicks: Int) { resume(); send("enc") { it.enc = enc; it.clicks = clicks.coerceIn(-24, 24) } }
     fun volume(v: Float) { volume = v; if (gain != null) gain.gain.value = v * v }
 
-    fun close() { recording?.let { stopRecording() }; if (node != null) { node.port.postMessage(js("({type:'cancel-boot'})")); node.disconnect() }; if (ctx != null) ctx.close() }
-
-    // ---- recording: the emulator's own sound and picture, no microphone ----
-    var recording by mutableStateOf<Recording?>(null); private set
-    fun record(title: String, maker: String) { if (recording == null && running) recording = Recording(ctx, node, picture, title, maker) { recording = null; recordings = listOf(it) + recordings } }
-    fun stopRecording() { recording?.stop() }
+    fun close() { if (node != null) { node.port.postMessage(js("({type:'cancel-boot'})")); node.disconnect() }; if (ctx != null) ctx.close() }
 
     companion object {
         private var wasm: ArrayBuffer? = null
         var volume = Prefs["volume"]?.toFloatOrNull() ?: .8f
             private set(v) { field = v; Prefs["volume"] = v.toString() }
-        /** Made since the page was opened. They are gone when it closes. */
-        var recordings by mutableStateOf<List<Take>>(emptyList())
-    }
-}
-
-/** A finished recording: links to its files. */
-class Take(val name: String, val seconds: Int, val video: String?, val videoType: String, val wav: String)
-
-/** One recording under way: a video of the screen with the names under it, and the bare sound. */
-class Recording(private val ctx: dynamic, private val node: dynamic, private val picture: HTMLCanvasElement, private val title: String, private val maker: String, private val done: (Take) -> Unit) {
-    var seconds by mutableStateOf(0); private set
-    private val sound = ArrayList<Int16Array>()
-    private val film = ArrayList<Blob>()
-    private var tap: dynamic
-    private var recorder: dynamic = null
-    private var frame: HTMLCanvasElement = (document.createElement("canvas") as HTMLCanvasElement).also { it.width = 720; it.height = 800 }
-    private val timer: Int
-    private val clock: Int
-    private var stopped = false
-    private var filmed = CompletableDeferred<Unit>()
-    private var heard = CompletableDeferred<Unit>()
-
-    init {
-        val g = frame.getContext("2d").asDynamic()
-        val draw = {
-            g.imageSmoothingEnabled = false; g.drawImage(picture, 0, 0, 720, 720)
-            g.fillStyle = "#1D2417"; g.fillRect(0, 720, 720, 80)
-            g.fillStyle = "#C6F05A"; g.font = "700 32px 'Space Grotesk', sans-serif"; g.textBaseline = "middle"; g.fillText(title, 24, 761, 440)
-            g.fillStyle = "#C5C8BA"; g.font = "500 22px 'Space Grotesk', sans-serif"; g.textAlign = "right"; g.fillText(if (maker.isEmpty()) "FM-1" else "by $maker", 696, 761, 220); g.textAlign = "left"
-        }
-        draw()
-        timer = window.setInterval(draw, 33)
-        val c = ctx
-        tap = js("new AudioWorkletNode(c, 'tap', {numberOfOutputs:0,channelCount:2,channelCountMode:'explicit'})")
-        tap.port.onmessage = { e: dynamic -> sound.add(e.data.part as Int16Array); if (e.data.last == true) heard.complete(Unit) }
-        node.connect(tap)
-        val m = window.asDynamic().MediaRecorder
-        val type = if (m == null) null else TYPES.firstOrNull { m.isTypeSupported(it) as Boolean }
-        if (type != null) runCatching {
-            val out = ctx.createMediaStreamDestination(); node.connect(out)
-            val stream = frame.asDynamic().captureStream(30); stream.addTrack(out.stream.getAudioTracks()[0])
-            val o = js("({videoBitsPerSecond:4000000,audioBitsPerSecond:192000})"); o.mimeType = type
-            recorder = js("new MediaRecorder(stream, o)")
-            recorder.ondataavailable = { e: dynamic -> film.add(e.data as Blob) }
-            recorder.onstop = { filmed.complete(Unit) }
-            recorder.onerror = { filmed.complete(Unit) }
-            recorder.start(1000)
-        }.onFailure { recorder = null }
-        clock = window.setInterval({ if (++seconds >= MAX) stop() }, 1000)
-    }
-
-    fun stop() {
-        if (stopped) return
-        stopped = true; window.clearInterval(clock)
-        tap.port.postMessage(0); if (recorder != null && recorder.state != "inactive") recorder.stop() else filmed.complete(Unit)
-        Crate.scope.launch {
-            withTimeoutOrNull(4000) { filmed.await(); heard.await() }
-            window.clearInterval(timer); runCatching { node.disconnect(tap) }
-            val kind = (recorder?.mimeType as String?).orEmpty().substringBefore(';')
-            val name = title.replace(Regex("[^A-Za-z0-9 ._-]"), "").trim().ifEmpty { "FM-1" } + " " + kotlin.js.Date().toISOString().take(19).replace('T', ' ').replace(':', '.')
-            done(Take(name, sound.sumOf { it.length } / 2 / RATE,
-                if (recorder != null && film.any { it.size.toInt() > 0 }) URL.createObjectURL(Blob(film.toTypedArray(), BlobPropertyBag(kind))) else null, if ("mp4" in kind) "mp4" else "webm",
-                URL.createObjectURL(Blob(arrayOf<Any>(wavHeader(sound.sumOf { it.length } * 2)).plus(sound).unsafeCast<Array<dynamic>>(), BlobPropertyBag("audio/wav")))))
-        }
-    }
-
-    companion object {
-        const val MAX = 600
-        private val TYPES = listOf("video/mp4;codecs=avc1.42E01F,mp4a.40.2", "video/webm;codecs=vp9,opus", "video/webm")
-        fun wavHeader(bytes: Int): ArrayBuffer {
-            val b = ArrayBuffer(44); val d = DataView(b)
-            fun text(at: Int, s: String) = s.forEachIndexed { i, c -> d.setUint8(at + i, c.code.toByte()) }
-            text(0, "RIFF"); d.setUint32(4, 36 + bytes, true); text(8, "WAVEfmt "); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 2, true)
-            d.setUint32(24, RATE, true); d.setUint32(28, RATE * 4, true); d.setUint16(32, 4, true); d.setUint16(34, 16, true); text(36, "data"); d.setUint32(40, bytes, true)
-            return b
-        }
     }
 }

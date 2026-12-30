@@ -227,10 +227,10 @@ object Crate {
         locks.request("crate-fm1", js("({ifAvailable:true})")) { l: dynamic ->
             if (l == null) { got.complete(false); null } else Promise<Unit> { done, _ -> release = { done(Unit) }; got.complete(true) }
         }
-        return got.await()
+        return withContext(NonCancellable) { got.await() }
     }
     private fun prepare(start: () -> Unit) = act {
-        midi.connect()
+        midi.connect(); midiOn = true
         check(claim()) { "Crate is busy with the FM-1 in another tab" }
         start()
     }
@@ -239,7 +239,13 @@ object Crate {
     fun resumeInstall() = prepare { installer.resume() }
     fun retryInstall() = prepare { installer.retry() }
     fun confirmInstall() = prepare { installer.confirm() }
-    fun closeInstall() { installer.dismiss(); if (!installer.busy) { release?.invoke(); release = null } }
+    fun closeInstall() {
+        installer.dismiss()
+        if (!installer.busy) {
+            release?.invoke(); release = null
+            if (midiOn) check()
+        }
+    }
     fun openFile(f: File, preview: Boolean) = act {
         val p = runCatching { check(f.size.toLong() <= MAX_FIRMWARE_BYTES); FirmwarePackage.parse(dyn<org.khronos.webgl.ArrayBuffer>(f.asDynamic().arrayBuffer()).bytes()) }.getOrElse { throw Exception("That is not an FM-1 firmware (.fwsc)") }
         packages.put(p); rescan()
@@ -249,32 +255,42 @@ object Crate {
     }
 
     var probe by mutableStateOf<Probe?>(null); private set
+    private var checkedPort: Int? = null
     var probing by mutableStateOf(false); private set
     var midiOn by mutableStateOf(false); private set
     /** Connected MIDI devices we do not take for an FM-1. */
     var others by mutableStateOf(emptyList<DeviceDesc>()); private set
-    /** The user says [d] is the FM-1. Believed only if it answers as one. */
-    fun thisIsMine(d: DeviceDesc) = act {
-        if (probing || installer.busy) return@act
-        probing = true
-        var yes = false
+    private suspend fun inspect(block: suspend (Transport) -> Unit) = installer.inspect { transport ->
         try {
-            if (!claim()) { say("Crate is busy with the FM-1 in another tab"); return@act }
-            yes = answersAsFm1(midi, d.id)
-        } finally { probing = false; if (flow == null) { release?.invoke(); release = null } }
-        if (yes) midi.learned(d) else say("${d.name} does not answer as an FM-1")
+            check(claim()) { "Crate is busy with the FM-1 in another tab" }
+            currentCoroutineContext().ensureActive()
+            block(transport)
+        } finally { if (flow == null) { release?.invoke(); release = null } }
     }
-    fun check() = act {
-        if (probing || installer.busy) return@act
+    suspend fun mirror(id: Identity, draw: (IntArray) -> Unit) = inspect { mirrorScreen(it, id, draw) }
+
+    fun check(chosen: DeviceDesc? = null) = act {
+        if (probing || flow != null) return@act
         probing = true
         try {
             midi.connect(); midiOn = true
-            if (!claim()) { say("Crate is busy with the FM-1 in another tab"); return@act }
-            val p = probeDevice(midi); probe = p
-            if (p is Probe.Running) { edit { it.reconcile(p.identity.text, catalog, now()) }; if (!installer.busy) installer.forgetInterrupted() }
-        } finally { probing = false; if (flow == null) { release?.invoke(); release = null } }
+            inspect {
+                if (chosen != null) {
+                    if (!answersAsFm1(it, chosen.id)) { say("${chosen.name} did not answer as an FM-1"); return@inspect }
+                    it.learned(chosen)
+                }
+                val p = probeDevice(it)
+                if (flow != null) return@inspect
+                probe = p
+                checkedPort = if (p is Probe.Running) it.present { d -> d.looksLikeFm1() }?.id else null
+                if (p is Probe.Running) { edit { l -> l.reconcile(p.identity.text, catalog, now()) }; installer.forgetInterrupted() }
+            }
+        } finally { probing = false }
     }
-    val onUnit: InstallRecord? get() = (probe as? Probe.Running)?.let { p -> lib.current?.takeIf { Identities.matches(p.identity.text, it.product) } } ?: lib.current
+    val onUnit: InstallRecord? get() {
+        val p = probe as? Probe.Running ?: return lib.current
+        return lib.current?.takeIf { Identities.matches(p.identity.text, it.product) }
+    }
 
     var fullSpeed by mutableStateOf(Prefs["fullspeed"] == "1"); private set
     fun speed(full: Boolean) { fullSpeed = full; Prefs["fullspeed"] = if (full) "1" else null }
@@ -300,8 +316,13 @@ object Crate {
             if (midi.remembered()) runCatching { midi.connect(); midiOn = true }.onFailure { console.warn("MIDI: ${it.message}") }
             midi.devices.collectLatest { l ->
                 others = l.filter { !it.looksLikeFm1() }
-                if (flow is Flow.Running) return@collectLatest
-                if (l.none { it.looksLikeFm1() }) probe = if (midiOn) Probe.NotFound else null else { delay(700); check() }
+                if (flow != null) return@collectLatest
+                if (l.none { it.looksLikeFm1() }) probe = if (midiOn) Probe.NotFound else null
+                else {
+                    delay(700)
+                    while (probing) delay(100)
+                    if (probe !is Probe.Running || l.singleOrNull { it.looksLikeFm1() }?.id != checkedPort) check()
+                }
             }
         }
         document.addEventListener("visibilitychange", { if (document.asDynamic().visibilityState == "visible") syncNow() })

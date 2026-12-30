@@ -1,7 +1,10 @@
 package fm1.core
 
+import kotlinx.coroutines.delay
+
 sealed interface Probe {
     data object NotFound : Probe
+    data object Multiple : Probe
     /** The unit is waiting in update mode. [identity] is what the loader answered, if anything. */
     data class InUpdateMode(val identity: String? = null, val mboot: MbootInfo? = null) : Probe
     data object Silent : Probe
@@ -12,19 +15,34 @@ sealed interface Probe {
 private val KNOWN_IDS = setOf(0x4C4A to 0xC755, 0x4D4A to 0x4155, 0x1209 to 0x0001, 0x1209 to 0x0002)
 
 /** Firmwares that name their USB port after themselves. A browser tells us no USB ids, so there the name is all we have. */
-private val KNOWN_NAMES = Regex("""\b(OM-1|KRIECHSTROM)\b""", RegexOption.IGNORE_CASE)
+private val KNOWN_NAMES = Regex("""(?:^|[^a-z0-9])(?:FM-?1|Felucca|OM-1|KRIECHSTROM|Optimist|Sloop|Melodee|Loom-?8)(?![a-z0-9])""", RegexOption.IGNORE_CASE)
 
 /** A device we are willing to send the (harmless) identity request to. Other MIDI gear is never probed. */
 fun DeviceDesc.looksLikeFm1(): Boolean = looksFm1(this)
 
 internal fun looksFm1(d: DeviceDesc) =
-    d.name.contains("FM-1", ignoreCase = true) || d.name.contains("Felucca", ignoreCase = true) || d.isLoader || KNOWN_NAMES.containsMatchIn(d.name) ||
+    d.learned || d.isLoader || KNOWN_NAMES.containsMatchIn(d.name) ||
         (d.vendorId != null && d.productId != null && (d.vendorId to d.productId) in KNOWN_IDS)
+
+internal val Identity.fm1Loader get() = model == "ota-FM-1"
+internal val Identity.fm1Running get() = model == "FM-1" && text.length > 5 && text.all { it.code in 32..126 }
+internal const val MULTIPLE = "More than one FM-1 MIDI port is connected. Leave just the FM-1 you want to use connected, then check again."
+
+/**
+ * One unit can show several ports: "FM-1 MIDI 1" and "FM-1 MIDI 2", or "FM-1" and Windows' "MIDIOUT2 (FM-1)". They differ by their number only,
+ * and the first one is asked. A second unit has the very same name, or another one.
+ */
+internal fun severalFm1(all: List<DeviceDesc>): Boolean {
+    val names = all.filter(::looksFm1).map { it.name.trim().lowercase() }
+    if (names.size < 2) return false
+    val stems = names.map { it.replace(Regex("^midi(?:in|out)\\d* \\((.*)\\)$"), "$1").replace(Regex("\\s+\\d+$"), "") }
+    return names.distinct().size != names.size || stems.distinct().size != 1
+}
 
 /** The user says the device with this [id] is their FM-1. Ask that one, and nothing else, who it is. */
 suspend fun answersAsFm1(transport: Transport, id: Int, waitMs: Long = 1500, identityMs: Long = 1500): Boolean {
     val link = transport.open(waitMs) { it.id == id } ?: return false
-    return try { identify(link, identityMs).identity?.let { it.isLoader || it.model == "FM-1" } ?: false
+    return try { identify(link, identityMs).identity?.let { it.fm1Loader || it.fm1Running } ?: false
     } catch (e: LinkLost) { false
     } finally { runCatching { link.close() } }
 }
@@ -43,7 +61,10 @@ internal suspend fun identify(link: SysexLink, identityMs: Long): Identified {
         while (guard++ < 64) {
             val msg = link.receive(identityMs) ?: break
             val f = runCatching { Frame.decode(msg) }.getOrNull()
-            if (f != null && f.cmd == Cmd.IDENTITY) return Identified(Identity.parse(f.body), pending)
+            if (f != null && f.cmd == Cmd.IDENTITY) {
+                if (f.body.isEmpty()) continue // MIDI through echoed our question
+                return Identified(Identity.parse(f.body), pending)
+            }
             pending.addLast(msg)
         }
     }
@@ -74,17 +95,27 @@ internal fun isReadRequest(msg: ByteArray): Boolean =
  * read request or the name / USB-id heuristics in [DeviceDesc.isLoader] decide.
  */
 suspend fun probeDevice(transport: Transport, waitMs: Long = 1500, identityMs: Long = 1500): Probe {
-    val link = transport.open(waitMs, ::looksFm1) ?: return Probe.NotFound
-    val desc = transport.present(::looksFm1)
-    try {
-        val r = identify(link, identityMs)
-        r.identity?.let {
-            if (!it.isLoader) return Probe.Running(it)
-            // Only a device that carries m-bootloader's own USB name is asked its extra question.
-            val mb = if (desc?.looksLikeMbootloader() == true) queryMboot(link, identityMs) else null
-            return Probe.InUpdateMode(it.text, mb)
-        }
-        return if (r.pending.any(::isReadRequest) || desc?.isLoader == true) Probe.InUpdateMode() else Probe.Silent
-    } catch (e: LinkLost) { return Probe.NotFound
-    } finally { runCatching { link.close() } }
+    // Hotplug can race the first open. Ask on a fresh pair once if the old one went away.
+    repeat(2) {
+        val link = transport.open(waitMs, ::looksFm1)
+            ?: return if (transport.present(::looksFm1) != null) Probe.Silent else Probe.NotFound
+        try {
+            if (severalFm1(transport.list())) return Probe.Multiple
+            return probeLink(link, identityMs)
+        } catch (_: LinkLost) {
+            if (it == 0) delay(250)
+        } finally { runCatching { link.close() } }
+    }
+    return Probe.NotFound
+}
+
+private suspend fun probeLink(link: SysexLink, identityMs: Long): Probe {
+    val r = identify(link, identityMs)
+    val id = r.identity
+    if (id == null) return if (r.pending.any(::isReadRequest) || link.desc?.isLoader == true) Probe.InUpdateMode() else Probe.Silent
+    if (id.fm1Running) return Probe.Running(id)
+    if (!id.fm1Loader) return Probe.Silent
+    // Only a device that carries m-bootloader's own USB name is asked its extra question.
+    val mb = if (link.desc?.looksLikeMbootloader() == true) queryMboot(link, identityMs) else null
+    return Probe.InUpdateMode(id.text, mb)
 }

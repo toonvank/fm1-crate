@@ -152,7 +152,7 @@ fun DigScreen(vm: CrateViewModel) {
     }
     val pager = rememberPagerState { pile.size }
     val scope = rememberCoroutineScope()
-    Column(Modifier.fillMaxSize().systemBarsPadding()) {
+    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(vm::back) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
             Column {
@@ -164,29 +164,43 @@ fun DigScreen(vm: CrateViewModel) {
             Empty(Icons.Rounded.DoneAll, "You have been through them all", "Bring back the ones you passed on.", "Start again") { vm.unskipAll(); vm.back() }
             return@Column
         }
-        HorizontalPager(pager, Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 28.dp), pageSpacing = 12.dp) { p ->
-            val e = pile[p]
-            Surface({ vm.open(Screen.Detail(e.id)) }, Modifier.fillMaxSize().padding(vertical = 8.dp), shape = RoundedCornerShape(36.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
-                Column {
-                    Cover(e, Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(36.dp)))
-                    Column(Modifier.padding(20.dp), Arrangement.spacedBy(6.dp)) {
-                        Text(e.name, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${e.author} · ${kindName(e)}", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-                        Text(e.what, style = MaterialTheme.typography.bodyMedium, maxLines = 5, overflow = TextOverflow.Ellipsis)
+        val lying = lying()
+        val cards = @Composable { size: Modifier ->
+            HorizontalPager(pager, size, contentPadding = PaddingValues(horizontal = 28.dp), pageSpacing = 12.dp) { p ->
+                val e = pile[p]
+                val words = @Composable {
+                    Text(e.name, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${e.author} · ${kindName(e)}", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                    Text(e.what, style = MaterialTheme.typography.bodyMedium, maxLines = if (lying) 7 else 5, overflow = TextOverflow.Ellipsis)
+                }
+                Surface({ vm.open(Screen.Detail(e.id)) }, Modifier.fillMaxSize().padding(vertical = 8.dp), shape = RoundedCornerShape(36.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+                    if (lying) Row(verticalAlignment = Alignment.CenterVertically) {
+                        Cover(e, Modifier.fillMaxHeight().aspectRatio(1f, true).clip(RoundedCornerShape(36.dp)))
+                        Column(Modifier.padding(20.dp), Arrangement.spacedBy(6.dp)) { words() }
+                    } else Column {
+                        Cover(e, Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(36.dp)))
+                        Column(Modifier.padding(20.dp), Arrangement.spacedBy(6.dp)) { words() }
                     }
                 }
             }
         }
         val e = pile[pager.currentPage.coerceIn(pile.indices)]
         fun next() { scope.launch { if (pager.currentPage < pile.lastIndex) pager.animateScrollToPage(pager.currentPage + 1) } }
-        Row(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
-            FilledTonalIconButton({ vm.skip(e.id); next() }, Modifier.size(64.dp)) { Icon(Icons.Rounded.Close, "Pass") }
-            if (e.installable && Emulator.available) FilledTonalIconButton({ vm.preview(e) }, Modifier.size(64.dp)) {
+        val choices = @Composable {
+            FilledTonalIconButton({ vm.skip(e.id); next() }, Modifier.size(if (lying) 52.dp else 64.dp)) { Icon(Icons.Rounded.Close, "Pass") }
+            if (e.installable && Emulator.available) FilledTonalIconButton({ vm.preview(e) }, Modifier.size(if (lying) 52.dp else 64.dp)) {
                 val p = vm.downloads[e.id]
                 if (p != null) CircularWavyProgressIndicator({ p }, Modifier.size(28.dp)) else Icon(Icons.Rounded.PlayArrow, "Try it")
             }
-            if (e.installable) FilledTonalIconButton({ if (vm.lib.mark(e.id).queue == null) vm.toggleQueue(e); next() }, Modifier.size(64.dp)) { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, "Queue") }
-            FilledIconButton({ if (!vm.lib.mark(e.id).wish) vm.toggleWish(e.id); next() }, Modifier.size(80.dp)) { Icon(Icons.Rounded.Bookmark, "Wishlist", Modifier.size(32.dp)) }
+            if (e.installable) FilledTonalIconButton({ if (vm.lib.mark(e.id).queue == null) vm.toggleQueue(e); next() }, Modifier.size(if (lying) 52.dp else 64.dp)) { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, "Queue") }
+            FilledIconButton({ if (!vm.lib.mark(e.id).wish) vm.toggleWish(e.id); next() }, Modifier.size(if (lying) 60.dp else 80.dp)) { Icon(Icons.Rounded.Bookmark, "Wishlist", Modifier.size(32.dp)) }
+        }
+        if (lying) Row(Modifier.weight(1f)) {
+            cards(Modifier.weight(1f))
+            Column(Modifier.fillMaxHeight().padding(end = 16.dp), Arrangement.spacedBy(10.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) { choices() }
+        } else {
+            cards(Modifier.weight(1f))
+            Row(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) { choices() }
         }
     }
 }

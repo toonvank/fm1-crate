@@ -54,8 +54,13 @@ Never send ratings or notes without a press on Send. The hub removes ratings tha
 
 ## Recording
 
-`Recorder.kt` gets samples and pictures from the emulator's audio thread, which must never wait for it. Times are sample counts, not clocks.
-If the phone's video encoder fails, the WAV is still kept. Leaving the preview or the app ends the recording.
+Only the real FM-1 is recorded, over USB, never a preview. `Recorder.kt` writes the samples it is handed on a thread of its own. Times are sample counts,
+not clocks. Leaving My FM-1 or the app, or starting an install, ends the recording. In a debug build on an Android emulator its microphone, which hears
+nothing, stands in for the USB input.
+
+`UsbRecorder.kt` uses a selected audio input. Android first waits for the real route to be that input, and checks it around each read. On the web use an exact device ID.
+`Mirror.kt` implements the fm1-base pixel protocol. Only request the mirror after checking identity. Use `Installer.inspect` to keep each read-only
+session exclusive and release it on navigation, install or error.
 
 ## Preview
 
@@ -90,6 +95,10 @@ Its key is in `~/.config/fm1-crate/fdroid` and is another one than the APK's. Ne
 - In Kotlin/JS, never read a field straight from a suspend call that returns `dynamic`: it does not wait. Give it a type first.
 - Closing a MIDI port takes time. `WebMidi` waits for it before it opens one again.
 - Test an install with a port of your own that answers like an FM-1. Playwright's `grantPermissions` for MIDI makes Chromium close the page: allow it in the profile.
+- `python3 scripts/usb-smoke.py --chrome /path/to/chrome` checks simulated MIDI, the mirror and WAV capture offline. Add `--stock /path/to/FM-1_015.fwsc`
+  for the two-write path, `--preview /path/to/firmware.fwsc` to run a muted preview and `--mirror /path/to/session` to compare with `stream.syx`
+  and `screen.bin` from the fm1-base mirror test.
+- `node --test scripts/tap-test.mjs` checks sample continuity in the web and desktop audio worklet.
 - A page cannot reach GitHub's downloads or the hub's accounts, so it uses the hub's copies and has no sign-in.
 
 The Desktop workflow builds for Windows, Linux and macOS and starts each once. Run it by hand to only try. On a tag `vX.Y.Z` it also adds the files and

@@ -75,3 +75,16 @@ pub extern "system" fn Java_com_toonvank_crate_Emulator_volume(_: JNIEnv, _: JCl
 pub extern "system" fn Java_com_toonvank_crate_Emulator_error(env: JNIEnv, _: JClass, h: jlong) -> jstring {
     match unsafe { emu(h) }.error().and_then(|e| env.new_string(e).ok()) { Some(s) => s.into_raw(), None => std::ptr::null_mut() }
 }
+
+extern "C" { fn sched_setaffinity(pid: i32, size: usize, mask: *const u64) -> i32; }
+
+/// Keeps the calling thread on the phone's fast cores. Android may put it on a slow one, which cannot keep up. Returns how many there are, 0 when it stays as it was.
+#[no_mangle]
+pub extern "system" fn Java_com_toonvank_crate_Emulator_fast(_: JNIEnv, _: JClass) -> jint {
+    let read = |what: &str| -> Vec<u32> {
+        (0..64).map_while(|i| std::fs::read_to_string(format!("/sys/devices/system/cpu/cpu{i}/{what}")).ok()?.trim().parse().ok()).collect()
+    };
+    let Some(fast) = crate::fast_cores(&read("cpu_capacity"), &read("cpufreq/cpuinfo_max_freq")) else { return 0 };
+    let mask = fast.iter().fold(0u64, |m, i| m | 1 << i);
+    if unsafe { sched_setaffinity(0, 8, &mask) } == 0 { fast.len() as jint } else { 0 }
+}

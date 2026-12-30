@@ -19,12 +19,13 @@ object Recovery {
             "The FM-1 is waiting in update mode (black screen, three key-light flashes).",
             "Choose Return to stock V15 to get back to a normal state, or pick the firmware you were installing.",
             "Do not power-cycle it twice in a row.")
+        p is Probe.Multiple -> listOf(MULTIPLE)
         p is Probe.Silent -> listOf(
             "A MIDI device is attached but it does not answer.",
-            "Check the cable and that the unit is on. If it is an FM-1 under another name, use Settings to name it.",
+            "Close other MIDI apps and installer tabs, then press Check again.",
             "If it is stuck, try power-cycling it once, then Check again. Or hold OCT− while switching it on to make it wait for an update over USB.")
         p == Probe.NotFound || p == null -> listOf(
-            "No FM-1 found. Use a USB data cable (not charge-only)${if (HOST == "phone") " and an OTG adapter if needed" else ""}, with the FM-1 switched on.",
+            "No FM-1 found. Use a USB data cable (not charge-only)${if (HOST == "phone") " and an OTG adapter if needed" else ""}, with the FM-1 switched on. If the firmware uses another name, choose it on My FM-1.",
             "If the unit does not start: hold OCT− while switching it on. It then waits for an update over USB, and this app can install V15 or any firmware.",
             "Still nothing: leave it on for two minutes, then open the rescue guide below.")
         else -> emptyList()
@@ -32,8 +33,8 @@ object Recovery {
 
     fun forFailure(r: UpdateResult.Failed): List<String> = when {
         r.resumable -> listOf(
-            "Leave the FM-1 powered and connected. It is in update mode and nothing is lost.",
-            "Press Resume. If it does not appear, unplug and replug the USB cable once, then Resume.",
+            "Leave the FM-1 powered and connected. Close any other MIDI apps.",
+            "If it is waiting in update mode, press Resume with the same package. If it restarted normally, check My FM-1 first.",
             "Do not power-cycle it twice in a row: a second restart in update mode drops it into ROM download mode.")
         r.phase == Phase.STAGING -> listOf(
             "Nothing was written; the FM-1 kept its current firmware.",

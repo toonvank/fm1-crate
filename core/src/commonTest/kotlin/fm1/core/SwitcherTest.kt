@@ -28,6 +28,14 @@ class SwitcherTest {
         assertEquals(listOf(1), hops)
     }
 
+    @Test fun unverifiedStockIsNotReportedAsAnInstalledTarget() = runTest {
+        val dev = MockFm1(backgroundScope, stock, "FM-1_900").also { it.newIdentity = "FM-1_014"; it.start() }
+        val r = Switcher(dev, stock, makePackage("FM-1_910"), timing = fast).run()
+        val failed = assertIs<SwitchResult.StockFailed>(r)
+        assertEquals(Phase.VERIFYING, assertIs<UpdateResult.Failed>(failed.result).phase)
+        assertEquals(1, dev.upgradeCount)
+    }
+
     @Test fun aUnitThatIsSlowToAnswerAfterStockIsAskedAgain() = runTest {
         val target = makePackage("FM-1_910")
         val dev = MockFm1(backgroundScope, stock, "FM-1_900").also { it.start() }

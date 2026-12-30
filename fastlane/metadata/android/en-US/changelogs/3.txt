@@ -1,0 +1,1 @@
+A tape deck that records your own FM-1 over USB, and a studio to cut, loop and fade your takes. See the FM-1's screen live (with firmware that sends it). Finds an FM-1 that goes by another name, and explains the two writes when you switch custom firmwares. Previews crackle less on slower phones, and there is a layout for a phone on its side.

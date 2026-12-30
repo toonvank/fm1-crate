@@ -23,13 +23,16 @@ class Switcher(
     private val targetChip: String = "any",
     private val timing: Timing = Timing(),
     private val targetRetries: Int = 2,
+    private val expected: Identity? = null,
     private val onHop: (Int, FirmwarePackage) -> Unit = { _, _ -> },
     private val onEvent: (Int, UpdateEvent) -> Unit = { _, _ -> },
 ) {
     suspend fun run(): SwitchResult {
         onHop(1, stock)
-        val first = UpdateSession(transport, stock, "any", timing = timing) { onEvent(1, it) }.run()
-        if (first !is UpdateResult.Success || !first.verified) return SwitchResult.StockFailed(first)
+        val first = UpdateSession(transport, stock, "any", timing = timing, expected = expected) { onEvent(1, it) }.run()
+        if (first !is UpdateResult.Success) return SwitchResult.StockFailed(first)
+        if (!first.verified) return SwitchResult.StockFailed(UpdateResult.Failed(Phase.VERIFYING,
+            "The FM-1 reported ${first.identity} instead of official V15. The second write was not started. Check My FM-1.", false))
         var last: UpdateResult = first
         var tries = 0
         for (attempt in 1..(targetRetries + 1)) {

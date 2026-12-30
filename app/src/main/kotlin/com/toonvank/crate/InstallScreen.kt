@@ -29,8 +29,8 @@ fun InstallScreen(vm: CrateViewModel, f: Flow) {
     if (f is Flow.Running) DisposableEffect(Unit) { view.keepScreenOn = true; onDispose { view.keepScreenOn = false } }
     val e = vm.entry(f.target?.entryId)
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(24.dp), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
-            Cover(e, Modifier.size(180.dp).clip(RoundedCornerShape(44.dp)), f.target?.title ?: "FM-1")
+        Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).wrapContentWidth().widthIn(max = 600.dp).fillMaxWidth().padding(24.dp), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
+            Cover(e, Modifier.size(if (lying()) 88.dp else 180.dp).clip(RoundedCornerShape(if (lying()) 24.dp else 44.dp)), f.target?.title ?: "FM-1")
             Text(f.target?.title ?: "FM-1", style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center)
             when (f) {
                 is Flow.Preparing -> {
@@ -72,7 +72,7 @@ private fun Confirm(ins: Installer, f: Flow.Confirm) {
         return
     }
     for (p in f.problems.sortedBy { it.severity }) Note(p)
-    Button(ins::confirm, Modifier.fillMaxWidth().height(64.dp)) { Text("Install on my FM-1", style = MaterialTheme.typography.titleMedium) }
+    Button(ins::confirm, Modifier.fillMaxWidth().height(64.dp)) { Text(f.action, style = MaterialTheme.typography.titleMedium) }
     TextButton(ins::dismiss) { Text("Not now") }
 }
 
@@ -89,8 +89,8 @@ private fun Running(f: Flow.Running) {
 @Composable
 private fun Success(vm: CrateViewModel, e: CatalogEntry?, f: Flow.Finished, r: UpdateResult.Success) {
     val c = LocalContext.current
-    Text(if (r.verified) "It's on your FM-1. Have fun!" else "Installed, but the FM-1 reports ${r.identity} instead of ${f.pkg.product}.", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
-    if (e != null) {
+    Text(if (r.verified) "It's on your FM-1. Have fun!" else "Could not verify the install. The FM-1 reports ${r.identity} instead of ${f.pkg.product}.", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+    if (e != null && r.verified) {
         Text("Rate it now or later:")
         Stars(vm.lib.mark(e.id).rating, 52.dp) { vm.rate(e.id, it) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

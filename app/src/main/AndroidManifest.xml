@@ -6,6 +6,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- Requested only when the player chooses a USB audio input. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-feature android:name="android.hardware.microphone" android:required="false"/>
     <!-- not required: without USB the app still browses, previews and keeps the collection -->
     <uses-feature android:name="android.software.midi" android:required="false"/>
     <uses-feature android:name="android.hardware.usb.host" android:required="false"/>

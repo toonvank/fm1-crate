@@ -1,10 +1,5 @@
 package com.toonvank.crate
 
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Typeface
 import android.media.MediaCodec
 import android.media.MediaCodecInfo.CodecCapabilities
 import android.media.MediaCodecInfo.CodecProfileLevel
@@ -14,11 +9,10 @@ import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.LinkedBlockingQueue
 import kotlin.math.abs
 
-/** One finished recording: the sound as WAV, and a video with the firmware's screen unless the phone could not make one. */
+/** One take: the sound as WAV. Those that 0.2.0 made of a preview can have a video with the firmware's screen. */
 class Recording(val name: String, val wav: File, val video: File?, val at: Long) {
     val seconds get() = ((wav.length() - 44).coerceAtLeast(0) / (4 * Recorder.RATE)).toInt()
     val bytes get() = wav.length() + (video?.length() ?: 0)
@@ -31,37 +25,33 @@ class Recording(val name: String, val wav: File, val video: File?, val at: Long)
 }
 
 /**
- * Records a preview from inside: the samples and the picture the firmware makes, no microphone and no screen capture.
- * The emulator's thread hands over blocks and never waits; everything else happens on a thread of its own.
- * Times come from the number of samples, so sound and picture stay together even when the phone stutters.
+ * Records the stereo samples it is handed. [block] never waits; the file is written on a thread of its own.
+ * Times come from the number of samples, not from a clock.
  */
-class Recorder(private val dir: File, private val name: String, private val title: String, private val maker: String, private val done: (error: String?) -> Unit) {
-    private class Item(val sound: ShortArray?, val picture: IntArray?, val at: Long)
-    private val queue = LinkedBlockingQueue<Item>()
-    private val spare = ConcurrentLinkedQueue<IntArray>().apply { repeat(6) { add(IntArray(SIDE * SIDE)) } }
-    private var pos = 0L
-    private var nextPicture = 0L
-    private var seen = -1
+class Recorder(private val dir: File, private val name: String, private val done: (error: String?) -> Unit) {
+    /** An empty block ends the take. */
+    private val queue = LinkedBlockingQueue<ShortArray>()
+    @Volatile private var pos = 0L
     @Volatile private var closed = false
     /** Loudest sample of each twentieth of a second, for the moving wave. */
     private val peaks = FloatArray(PEAKS)
     @Volatile private var peakCount = 0
     private var peak = 0
     @Volatile var seconds = 0; private set
+    val time get() = pos / RATE.toDouble()
+    /** What the meters show: up at once, down slowly. */
+    @Volatile var left = 0f; private set
+    @Volatile var right = 0f; private set
     val full get() = seconds >= MAX_SECONDS
 
     init { Thread({ write() }, "crate-recorder").start() }
 
-    /** On the emulator's thread, after each block. [screen] fills the array when the picture is not the one with the given number. */
-    fun block(sound: ShortArray, screen: (IntArray, Int) -> Int) {
-        if (closed || full) return
-        if (pos >= nextPicture) {
-            nextPicture += RATE / 30
-            // No spare: the video encoder is behind. The picture then comes a moment later, the sound is never skipped.
-            spare.poll()?.let { px -> val f = screen(px, seen); if (f != seen) { seen = f; queue.add(Item(null, px, pos)) } else spare.add(px) }
-        }
-        queue.add(Item(sound.copyOf(), null, pos))
-        for (s in sound) peak = maxOf(peak, abs(s.toInt()))
+    fun block(sound: ShortArray) {
+        if (closed || full || sound.isEmpty()) return
+        queue.add(sound.copyOf())
+        var l = 0; var r = 0
+        for (i in sound.indices step 2) { l = maxOf(l, abs(sound[i].toInt())); r = maxOf(r, abs(sound[i + 1].toInt())) }
+        peak = maxOf(peak, l, r); left = maxOf(l / 32768f, left * .82f); right = maxOf(r / 32768f, right * .82f)
         val before = pos / PEAK_FRAMES
         pos += sound.size / 2
         if (pos / PEAK_FRAMES != before) { peaks[peakCount % PEAKS] = peak / 32768f; peakCount++; peak = 0 }
@@ -71,63 +61,46 @@ class Recorder(private val dir: File, private val name: String, private val titl
     fun wave(): FloatArray { val n = peakCount; return FloatArray(PEAKS) { i -> val k = n - PEAKS + i; if (k < 0) 0f else peaks[k % PEAKS] } }
 
     /** Returns at once; [done] is called when the files are complete. */
-    fun finish() { if (!closed) { closed = true; queue.add(Item(null, null, -1)) } }
+    fun finish() { if (!closed) { closed = true; queue.add(ShortArray(0)) } }
 
     private fun write() {
-        val wavPart = File(dir, "$name.wav.part"); val mp4Part = File(dir, "$name.mp4.part")
+        val part = File(dir, "$name.wav.part")
         var error: String? = null
-        var video: Mp4? = null
         try {
             dir.mkdirs()
-            RandomAccessFile(wavPart, "rw").use { wav ->
+            RandomAccessFile(part, "rw").use { wav ->
                 wav.setLength(0); wav.write(ByteArray(44))
-                video = runCatching { Mp4(mp4Part, title, maker) }.getOrNull()
-                fun film(work: Mp4.() -> Unit) { video?.let { v -> runCatching { v.work() }.onFailure { video = null; v.release() } } }
-                val bytes = ByteBuffer.allocate(1 shl 16).order(ByteOrder.LITTLE_ENDIAN)
                 var size = 0L
-                var end = 0L
                 while (true) {
-                    val i = queue.take()
-                    if (i.picture != null) { film { picture(i.picture, i.at) }; spare.add(i.picture) }
-                    else if (i.sound != null) {
-                        bytes.clear(); bytes.asShortBuffer().put(i.sound)
-                        val n = i.sound.size * 2
-                        wav.write(bytes.array(), 0, n); size += n; end = i.at + i.sound.size / 2
-                        film { sound(bytes.array(), n, i.at) }
-                    } else break
+                    val b = queue.take(); if (b.isEmpty()) break
+                    val bytes = ByteBuffer.allocate(b.size * 2).order(ByteOrder.LITTLE_ENDIAN); bytes.asShortBuffer().put(b)
+                    wav.write(bytes.array()); size += b.size * 2
                 }
-                film { finish(end) }
                 wav.seek(0); wav.write(header(size))
                 if (size == 0L) error = "Nothing was recorded"
             }
         } catch (e: Exception) { error = "The recording could not be saved: ${e.message}" }
         closed = true
-        val filmed = video != null
-        video?.release()
-        if (error == null) {
-            if (filmed) mp4Part.renameTo(File(dir, "$name.mp4"))
-            if (!wavPart.renameTo(File(dir, "$name.wav"))) error = "The recording could not be saved"
-        }
-        wavPart.delete(); mp4Part.delete()
+        if (error == null && !part.renameTo(File(dir, "$name.wav"))) error = "The recording could not be saved"
+        part.delete()
         done(error)
     }
 
-    private fun header(size: Long) = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
-        put("RIFF".toByteArray()); putInt((size + 36).toInt()); put("WAVEfmt ".toByteArray()); putInt(16)
-        putShort(1); putShort(2); putInt(RATE); putInt(RATE * 4); putShort(4); putShort(16); put("data".toByteArray()); putInt(size.toInt())
-    }.array()
-
     companion object {
+        fun header(size: Long) = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
+            put("RIFF".toByteArray()); putInt((size + 36).toInt()); put("WAVEfmt ".toByteArray()); putInt(16)
+            putShort(1); putShort(2); putInt(RATE); putInt(RATE * 4); putShort(4); putShort(16); put("data".toByteArray()); putInt(size.toInt())
+        }.array()
+
         const val RATE = 44_100
-        const val SIDE = 240
         const val MAX_SECONDS = 600
         const val PEAKS = 48
         private const val PEAK_FRAMES = RATE / 20
     }
 }
 
-/** H.264 and AAC in an MP4: the 240 × 240 screen three times as large, with the firmware's name under it. */
-private class Mp4(file: File, title: String, maker: String) {
+/** H.264 and AAC in an MP4, from whole pictures of [W] × [H] and stereo samples. */
+class Mp4(file: File) {
     private class Track(val codec: MediaCodec) { var id = -1; var format: MediaFormat? = null; val waiting = ArrayList<Pair<ByteBuffer, MediaCodec.BufferInfo>>() }
     private var muxer: MediaMuxer? = null
     private val made = ArrayList<MediaCodec>()
@@ -153,20 +126,6 @@ private class Mp4(file: File, title: String, maker: String) {
                 setInteger(MediaFormat.KEY_AAC_PROFILE, CodecProfileLevel.AACObjectLC); setInteger(MediaFormat.KEY_BIT_RATE, 192_000)
             })
         } catch (e: Exception) { release(); throw e }
-        // The strip under the screen never changes: drawn once.
-        val strip = Bitmap.createBitmap(W, H - W, Bitmap.Config.ARGB_8888)
-        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 32f; typeface = Typeface.DEFAULT_BOLD }
-        Canvas(strip).apply {
-            drawColor(Color.rgb(20, 22, 28))
-            val app = "FM-1 Crate"
-            val small = Paint(p).apply { textSize = 24f; typeface = Typeface.DEFAULT; color = Color.rgb(184, 196, 236) }
-            val right = W - 24f - small.measureText(app)
-            drawText(app, right, 50f, small)
-            val line = if (maker.isBlank()) title else "$title · $maker"
-            drawText(line.take(p.breakText(line, true, right - 48f, null)), 24f, 51f, p)
-        }
-        val px = IntArray(W * (H - W)); strip.getPixels(px, 0, W, 0, 0, W, H - W); strip.recycle()
-        convert(W, H - W, W) { px[it.second * W + it.first] }
     }
 
     private fun open(f: MediaFormat): Track {
@@ -175,27 +134,15 @@ private class Mp4(file: File, title: String, maker: String) {
         return Track(c)
     }
 
-    /** RGB to BT.709 for the rows from [top]. */
-    private inline fun convert(w: Int, h: Int, top: Int, at: (Pair<Int, Int>) -> Int) {
-        for (r in 0 until h) for (x in 0 until w) {
-            val c = at(x to r)
-            y[(top + r) * W + x] = luma(c)
-            if (r and 1 == 0 && x and 1 == 0) chroma((top + r) / 2 * (W / 2) + x / 2, c)
-        }
-    }
+    /** RGB to BT.709. */
     private fun luma(c: Int) = (16 + (47 * (c shr 16 and 255) + 157 * (c shr 8 and 255) + 16 * (c and 255) + 128 shr 8)).toByte()
     private fun chroma(i: Int, c: Int) {
         val r = c shr 16 and 255; val g = c shr 8 and 255; val b = c and 255
         u[i] = (128 + (-26 * r - 86 * g + 112 * b + 128 shr 8)).toByte(); v[i] = (128 + (112 * r - 102 * g - 10 * b + 128 shr 8)).toByte()
     }
 
-    fun picture(px: IntArray, at: Long) {
-        for (r in 0 until Recorder.SIDE) {
-            val o = r * 3 * W
-            for (x in 0 until Recorder.SIDE) { val l = luma(px[r * Recorder.SIDE + x]); y[o + x * 3] = l; y[o + x * 3 + 1] = l; y[o + x * 3 + 2] = l }
-            y.copyInto(y, o + W, o, o + W); y.copyInto(y, o + 2 * W, o, o + W)
-        }
-        for (r in 0 until W / 2) for (x in 0 until W / 2) chroma(r * (W / 2) + x, px[r * 2 / 3 * Recorder.SIDE + x * 2 / 3])
+    fun frame(px: IntArray, at: Long) {
+        for (r in 0 until H) for (x in 0 until W) { val c = px[r * W + x]; y[r * W + x] = luma(c); if (r and 1 == 0 && x and 1 == 0) chroma(r / 2 * (W / 2) + x / 2, c) }
         send(at)
     }
 
@@ -270,5 +217,5 @@ private class Mp4(file: File, title: String, maker: String) {
         made.clear(); runCatching { muxer?.release() }; muxer = null
     }
 
-    private companion object { const val W = 720; const val H = 800 }
+    companion object { const val W = 720; const val H = 800 }
 }

@@ -50,6 +50,27 @@ class InstallTest {
         r.installer.confirm(); assertIs<Flow.Error>(r.installer.flow)
     }
 
+    @Test fun changedFirmwareAfterConfirmationBlocksTheWrite() = runTest {
+        val r = rig("FM-1_015")
+        r.installer.prepare(target) { synth.raw }
+        until("asked") { r.installer.flow is Flow.Confirm }
+        r.unit.identity = "FM-1_014"
+        r.installer.confirm()
+        until("finished") { r.installer.flow is Flow.Finished }
+        val refusal = assertIs<UpdateResult.Refused>((r.installer.flow as Flow.Finished).result)
+        assertEquals("changed", refusal.problems.single().code)
+        assertEquals(0, r.unit.upgradeCount)
+    }
+
+    @Test fun localPackageCannotUseAnOfficialNameToSkipTheStockCheck() = runTest {
+        val r = rig("FM-1_900")
+        r.installer.prepare(target) { makePackage("FM-1_015").raw }
+        until("asked") { r.installer.flow is Flow.Confirm }
+        assertTrue((r.installer.flow as Flow.Confirm).problems.any { it.code == "unverified-stock" })
+        r.installer.confirm()
+        assertEquals(0, r.host.began)
+    }
+
     @Test fun aPulledCableCanBeFinishedAfterARestart() = runTest {
         val r = rig("FM-1_015"); r.unit.stallStep2After = 3
         r.installer.prepare(target) { synth.raw }; until("asked") { r.installer.flow is Flow.Confirm }

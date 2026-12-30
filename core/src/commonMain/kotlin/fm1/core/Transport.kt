@@ -11,10 +11,11 @@ interface SysexLink : AutoCloseable {
 
 class LinkLost(msg: String = "device disconnected") : Exception(msg)
 
-data class DeviceDesc(val name: String, val vendorId: Int? = null, val productId: Int? = null, val id: Int = 0) {
+private val loaderName = Regex("""(?:^|[^a-z0-9])(?:ota-fm-?1|(?:fm-?1|felucca) update)(?![a-z0-9])""", RegexOption.IGNORE_CASE)
+
+data class DeviceDesc(val name: String, val vendorId: Int? = null, val productId: Int? = null, val id: Int = 0, val learned: Boolean = false) {
     /** The update loader enumerates under a different name/ids ("ota-FM-1_015", 4D4A:4155, ...). */
-    val isLoader: Boolean get() = name.startsWith("ota-") || name.contains("Update", ignoreCase = true) ||
-        (vendorId == 0x4D4A && productId == 0x4155) || (vendorId == 0x1209 && productId == 0x0002)
+    val isLoader: Boolean get() = loaderName.containsMatchIn(name) || (vendorId == 0x4D4A && productId == 0x4155)
 }
 
 interface Transport {

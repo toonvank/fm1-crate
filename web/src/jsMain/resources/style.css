@@ -107,7 +107,7 @@ footer { margin-top: auto; padding-top: 32px; font-size: .8rem; color: var(--sof
 .pads { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; } .pad { min-height: 48px; border: 0; border-radius: 14px; font-size: .74rem; font-weight: 700; padding: 0; touch-action: none; background: color-mix(in srgb, var(--lime) calc(var(--led) * 70%), var(--high)); transition: border-radius .1s; } .pad.down { background: var(--lime); color: var(--on-lime); border-radius: 8px; }
 .piano { position: relative; height: 168px; display: flex; gap: 3px; touch-action: none; cursor: pointer; } .white, .black { background: color-mix(in srgb, #9bcb1c calc(var(--led) * 75%), var(--k)); border-radius: 4px 4px 10px 10px; } .white { --k: #ece9e2; flex: 1; } .black { --k: #26272b; position: absolute; top: 0; height: 60%; width: 4%; translate: -50% 0; box-shadow: 0 0 0 2px var(--low); } .piano .down { background: #c6f05a; }
 .volume { display: flex; align-items: center; gap: 8px; } .volume input { width: 120px; } .btn.rec .icon { color: var(--red); } .btn.live { background: var(--red); color: #fff; } .btn.live .icon { color: #fff; }
-.takes { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; } .takes video { width: 100%; border-radius: 14px; } .takes audio { width: 100%; }
+.takes { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; } .takes audio { width: 100%; }
 
 /* dialogs */
 dialog { border: 0; padding: 0; background: var(--low); color: inherit; border-radius: 34px; width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); overflow: auto; } dialog::backdrop { background: rgb(0 0 0 / .6); } .inner { padding: 26px; display: flex; flex-direction: column; gap: 16px; }
@@ -121,3 +121,5 @@ dialog { border: 0; padding: 0; background: var(--low); color: inherit; border-r
   .searchbar .btn { font-size: 0; gap: 0; padding: 0 16px; } .next { flex-direction: column; align-items: stretch; border-radius: 28px; } .actions .btn { flex: 1; } .unit { padding: 12px; border-radius: 26px; } .pads { gap: 5px; } .pad { font-size: .64rem; min-height: 42px; } .piano { height: 130px; } .toast { bottom: 90px; } .volume input { width: 80px; } .dig { border-radius: 32px; gap: 14px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } .card:hover { translate: none; } }
+.usb-screen .mirror { align-self: center; width: min(100%, 70vh, 720px); aspect-ratio: 1; background: black; border-radius: 12px; overflow: hidden; }
+.usb-screen canvas { width: 100%; height: 100%; image-rendering: pixelated; }

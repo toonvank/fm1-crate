@@ -11,8 +11,10 @@ class NamesTest {
     private val synth = makePackage("FM-1_910")
 
     @Test fun knownNamesAreFoundAndOtherGearIsNot() {
-        for (n in listOf("FM-1", "OM-1", "OM-1 2", "MIDIOUT2 (OM-1)", "KRIECHSTROM", "GIO-1 FM-1")) assertTrue(DeviceDesc(n).looksLikeFm1(), n)
-        for (n in listOf("Arturia MiniLab mkII", "ROM-1", "OM-10", "Microsoft GS Wavetable Synth", "")) assertFalse(DeviceDesc(n).looksLikeFm1(), n)
+        for (n in listOf("FM-1", "FM1", "OM-1", "OM-1 2", "MIDIOUT2 (OM-1)", "KRIECHSTROM", "GIO-1 FM-1", "SLOOP", "Loom-8", "FM-1_015", "Felucca Update")) assertTrue(DeviceDesc(n).looksLikeFm1(), n)
+        for (n in listOf("Arturia MiniLab mkII", "ROM-1", "OM-10", "FM-10", "SLOOPY", "Other MIDI Updater", "ota-Keys", "Microsoft GS Wavetable Synth", "")) assertFalse(DeviceDesc(n).looksLikeFm1(), n)
+        assertTrue(DeviceDesc("Zorg", learned = true).looksLikeFm1())
+        assertFalse(DeviceDesc("386DX", 0x1209, 0x0002).isLoader)
     }
 
     @Test fun aUnitNamedOm1IsProbed() = runTest {
@@ -40,6 +42,47 @@ class NamesTest {
         assertTrue(answersAsFm1(dev, id)); assertFalse(answersAsFm1(dev, id + 100))
         dev.unitSilent = true; assertFalse(answersAsFm1(dev, id))
         dev.unitSilent = false; dev.identity = "ZZ-9_001"; assertFalse(answersAsFm1(dev, id))
+        dev.identity = "ota-Other"; assertFalse(answersAsFm1(dev, id))
         assertEquals(0, dev.upgradeCount)
+    }
+
+    @Test fun ambiguousDevicesAreNeverWritten() = runTest {
+        val dev = MockFm1(backgroundScope, synth).also { it.bystander = DeviceDesc("FM-1", id = 999); it.start() }
+        assertEquals(Probe.Multiple, probeDevice(dev))
+        val r = assertIs<UpdateResult.Refused>(UpdateSession(dev, synth, timing = fast).run())
+        assertEquals("multiple", r.problems.single().code)
+        assertEquals(0, dev.upgradeCount)
+    }
+
+    @Test fun severalPortsOfOneUnitAreOneUnit() = runTest {
+        fun several(vararg n: String) = severalFm1(n.mapIndexed { i, s -> DeviceDesc(s, id = i) })
+        assertFalse(several("FM-1", "MIDIOUT2 (FM-1)", "Arturia KeyStep"))
+        assertFalse(several("FM-1 MIDI 1", "FM-1 MIDI 2"))
+        assertTrue(several("FM-1 MIDI 1", "FM-1 MIDI 1"))
+        assertTrue(several("FM-1", "2- FM-1"))
+        assertTrue(several("FM-1", "OM-1"))
+        assertTrue(several("FM-1", "FM-1 Update"))
+        val dev = MockFm1(backgroundScope, synth).also { it.start() }
+        assertIs<Probe.Running>(probeDevice(dev))
+        dev.bystander = DeviceDesc("MIDIOUT2 (${dev.list().single().name})", id = 999)
+        assertIs<Probe.Running>(probeDevice(dev))
+        assertEquals(0, dev.bystanderOpened)
+    }
+
+    @Test fun oldLinkLostDuringProbeReopensTheNewPair() = runTest {
+        val dev = MockFm1(backgroundScope, synth).also { it.start() }
+        var opens = 0
+        val changing = object : Transport by dev {
+            override suspend fun open(timeoutMs: Long, match: (DeviceDesc) -> Boolean): SysexLink? {
+                val link = dev.open(timeoutMs, match) ?: return null
+                if (++opens == 1) {
+                    dev.current!!.dead = true
+                    dev.start()
+                }
+                return link
+            }
+        }
+        assertIs<Probe.Running>(probeDevice(changing))
+        assertEquals(2, opens)
     }
 }

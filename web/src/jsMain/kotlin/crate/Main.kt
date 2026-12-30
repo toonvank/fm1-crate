@@ -49,7 +49,7 @@ private fun InstallDialog(f: Flow) {
             is Flow.Confirm -> {
                 val blocked = Preflight.blocked(f.problems)
                 for (p in f.problems.filter { !blocked || it.severity == Severity.BLOCK }.sortedBy { it.severity }) Note(p)
-                if (blocked) Btn("Close", kind = "main wide") { c.closeInstall() } else { Btn("Install on my FM-1", "usb", "main wide large") { c.confirmInstall() }; Btn("Not now") { c.closeInstall() } }
+                if (blocked) Btn("Close", kind = "main wide") { c.closeInstall() } else { Btn(f.action, "usb", "main wide large") { c.confirmInstall() }; Btn("Not now") { c.closeInstall() } }
             }
             is Flow.Running -> {
                 if (f.hops > 1) P({ classes("by") }) { Text("Step ${f.hop} of ${f.hops}: ${if (f.hop == 1) "official V15 first, to switch safely" else f.target.title}") }
@@ -69,8 +69,8 @@ private fun Finished(f: Flow.Finished, e: CatalogEntry?) {
     val c = Crate
     when (val r = f.result) {
         is UpdateResult.Success -> {
-            H2 { Text(if (r.verified) "It's on your FM-1. Have fun!" else "Installed, but the FM-1 reports ${r.identity} instead of ${f.pkg.product}.") }
-            if (e != null) { P { Text("Rate it now or later:") }; Stars(c.lib.mark(e.id).rating) { c.rate(e.id, it) }; Div({ classes("row") }) { Btn("Favourite", "heart", fill = c.lib.mark(e.id).fav) { c.toggleFav(e.id) }; Link(e.cheat, "Cheat sheet", "btn") } }
+            H2 { Text(if (r.verified) "It's on your FM-1. Have fun!" else "Could not verify the install. The FM-1 reports ${r.identity} instead of ${f.pkg.product}.") }
+            if (e != null && r.verified) { P { Text("Rate it now or later:") }; Stars(c.lib.mark(e.id).rating) { c.rate(e.id, it) }; Div({ classes("row") }) { Btn("Favourite", "heart", fill = c.lib.mark(e.id).fav) { c.toggleFav(e.id) }; Link(e.cheat, "Cheat sheet", "btn") } }
             Btn("Done", kind = "main wide") { c.closeInstall() }
             c.queue.firstOrNull()?.let { P({ classes("hint") }) { Text("Next in your queue: ${it.name}") } }
         }

@@ -29,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import fm1.core.CatalogEntry
@@ -159,3 +160,7 @@ fun Section(title: String, sub: String? = null, action: String? = null, onAction
 @Composable
 fun Panel(modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.surfaceContainer, content: @Composable ColumnScope.() -> Unit) =
     Surface(modifier.fillMaxWidth(), RoundedCornerShape(28.dp), color) { Column(Modifier.padding(20.dp), Arrangement.spacedBy(12.dp), content = content) }
+
+/** The phone lies on its side: there is little height, so things stand next to each other. */
+@Composable
+fun lying(): Boolean = LocalConfiguration.current.let { it.screenWidthDp > it.screenHeightDp && it.screenHeightDp < 500 }

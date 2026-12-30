@@ -32,8 +32,16 @@ object Preflight {
     fun check(current: Identity?, pkg: FirmwarePackage, chipClass: String = "any", jedecId: Int? = null, mboot: MbootInfo? = null): List<Problem> {
         val out = ArrayList<Problem>()
         if (current == null) {
-            out += Problem(Severity.BLOCK, "no-device", "No FM-1 found. Connect it over USB and turn it on.")
+            out += Problem(Severity.BLOCK, "no-device", "No FM-1 found. Switch it on, connect a USB data cable and open My FM-1 to check for a different MIDI name.")
             return out
+        }
+        if (pkg.model != "FM-1" || (!current.isLoader && current.model != pkg.model)) {
+            out += Problem(Severity.BLOCK, "wrong-model", "This package is for ${pkg.model}, but the connected unit reports ${current.text}.")
+        }
+        if (jedecId == 0xB36014 && chipClass == "old") {
+            out += Problem(Severity.BLOCK, "chip", "This firmware only knows the first FM-1s' flash chip (0x856014); on your unit's newer chip (0xB36014) it would not write the flash, so saves and later updates would fail.")
+        } else if (jedecId == null && chipClass == "old") {
+            out += Problem(Severity.WARN, "chip-unknown", "This firmware only knows the first FM-1s' flash chip, and your unit's chip could not be read. On newer FM-1s (chip 0xB36014) it does not write the flash: saves vanish and updates fail. You can recover with OCT− held at power-on, then install another firmware or V15.")
         }
         if (current.isLoader && mboot != null) {
             out += Problem(Severity.INFO, "mboot-mode", "m-bootloader ${mboot.version} is waiting for firmware. This installs the package and keeps m-bootloader: unlike an official update it does not replace the boot area.")
@@ -47,9 +55,6 @@ object Preflight {
             out += Problem(Severity.WARN, "power", POWER_ADVICE)
             return out
         }
-        if (current.model != pkg.model) {
-            out += Problem(Severity.BLOCK, "wrong-model", "This package is for ${pkg.model}, but the connected unit reports ${current.text}.")
-        }
         if (current.text.startsWith("FM-1_8")) {
             out += Problem(Severity.BLOCK, "fm1-open", "The unit runs M-VAVE's FM1 Open, which only accepts its own updater. Use the FM1 Open workbench to return to stock V15 first.")
         } else if (!current.isStock && !isStockProduct(pkg.product)) {
@@ -57,11 +62,6 @@ object Preflight {
         }
         if (current.text == pkg.product) {
             out += Problem(Severity.WARN, "same-version", "The unit already reports ${pkg.product}. The firmware or loader may refuse a repeat install.")
-        }
-        if (jedecId == 0xB36014 && chipClass == "old") {
-            out += Problem(Severity.BLOCK, "chip", "This firmware only knows the first FM-1s' flash chip (0x856014); on your unit's newer chip (0xB36014) it would not write the flash, so saves and later updates would fail.")
-        } else if (jedecId == null && chipClass == "old") {
-            out += Problem(Severity.WARN, "chip-unknown", "This firmware only knows the first FM-1s' flash chip, and your unit's chip could not be read. On newer FM-1s (chip 0xB36014) it does not write the flash: saves vanish and updates fail. You can recover with OCT− held at power-on, then install another firmware or V15.")
         }
         out += Problem(Severity.WARN, "power", POWER_ADVICE)
         return out

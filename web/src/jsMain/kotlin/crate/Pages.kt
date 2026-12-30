@@ -263,6 +263,7 @@ fun MyUnit() {
         c.probing -> "Looking…"
         p is Probe.Running -> "Connected"
         p is Probe.InUpdateMode -> "Waiting for firmware"
+        p is Probe.Multiple -> "Several MIDI ports found"
         p is Probe.Silent -> "Connected, but not answering"
         !c.midiOn -> "Not looked for yet"
         else -> "Not connected"
@@ -270,6 +271,9 @@ fun MyUnit() {
     if (!c.midi.supported) Panel("warn") { H3 { Text("Installing needs Web MIDI") }; P { Text("Open this page in Chrome, Edge or Firefox on a computer, or use the desktop or Android app. Everything else works here.") }; Link("https://github.com/toonvank/fm1-crate/releases/latest", "Get the app", "btn") }
     else if (!c.midiOn) Panel { P { Text("Connect the FM-1 with a USB data cable, switch it on and press Connect. Your browser then asks whether this page may use MIDI devices: that is how firmware gets on the FM-1.") } }
     if (left != null && p !is Probe.Running) Panel("bad") { H3 { Text("${left.title} was not finished") }; P { Text("Leave the FM-1 switched on and connected, then finish the install.") }; Btn("Finish the install", kind = "main") { c.resumeInstall() } }
+    if (p is Probe.Running && !c.probing && c.flow == null) UsbScreen(p.identity)
+    if (c.flow == null) UsbRecorder()
+    Takes()
     if (r != null) Div({ classes("next") }) {
         if (e != null) A(page(e)) { Cover(e, kind = "mid") } else Cover(null, r.name, "mid")
         Div {
@@ -282,7 +286,7 @@ fun MyUnit() {
     if (c.midiOn && p is Probe.NotFound && !c.probing && c.others.isNotEmpty()) Panel {
         H3 { Text("Is your FM-1 one of these?") }
         P { Text("Some firmwares give the FM-1 a name of their own. Choose it here, and Crate asks it to be sure and remembers the name.") }
-        for (d in c.others) Btn("${d.name} is my FM-1", "usb") { c.thisIsMine(d) }
+        for (d in c.others) Btn("${d.name} is my FM-1", "usb") { c.check(d) }
     }
     if (c.updates.isNotEmpty()) { Section("New versions"); Div({ classes("lines") }) { for (u in c.updates) Row(u.entry, "${u.from ?: "?"} → ${u.entry.version}") { Btn("Update", kind = "main") { c.install(u.entry) } } } }
     Section("More")

@@ -126,9 +126,19 @@ app.whenReady().then(() => {
     return net.fetch(pathToFileURL(p).href);
   });
   const may = new Set(['midi', 'midiSysex', 'screen-wake-lock', 'clipboard-sanitized-write']);
-  const ours = (u) => { try { return new URL(u).protocol === 'app:'; } catch { return false; } };
-  session.defaultSession.setPermissionRequestHandler((wc, p, done, d) => done(may.has(p) && ours(d.requestingUrl ?? wc.getURL())));
-  session.defaultSession.setPermissionCheckHandler((_, p, origin) => may.has(p) && ours(origin));
+  const ours = (u) => { try { const url = new URL(u); return url.protocol === 'app:' && url.host === 'crate'; } catch { return false; } };
+  let listens = false; // asked once each time the program runs
+  session.defaultSession.setPermissionRequestHandler((wc, p, done, d) => {
+    if (!ours(d.requestingUrl ?? wc.getURL())) return done(false);
+    if (p !== 'media') return done(may.has(p));
+    if (d.mediaTypes?.length !== 1 || d.mediaTypes[0] !== 'audio') return done(false);
+    if (listens) return done(true);
+    dialog.showMessageBox(win, { type: 'question', message: 'Allow audio input for USB recording?',
+      detail: 'Crate may open the default microphone briefly to list inputs. Choose the FM-1 before recording.',
+      buttons: ['Cancel', 'Allow'], defaultId: 0, cancelId: 0 }).then(({ response }) => { listens = response === 1; done(listens); }, () => done(false));
+  });
+  session.defaultSession.setPermissionCheckHandler((_, p, origin, d) =>
+    ours(origin) && (may.has(p) || (p === 'media' && d.mediaType === 'audio')));
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []), { role: 'editMenu' },
     { label: 'View', submenu: [{ role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }] }, { role: 'windowMenu' },

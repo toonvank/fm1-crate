@@ -42,7 +42,7 @@ fun TryPage(arg: String) {
     }
     val x = player
     DisposableEffect(x) {
-        val f: (org.w3c.dom.events.Event) -> Unit = { if (x?.recording == null) { if (document.asDynamic().visibilityState == "hidden") x?.pause() else x?.resume() } }
+        val f: (org.w3c.dom.events.Event) -> Unit = { if (document.asDynamic().visibilityState == "hidden") x?.pause() else x?.resume() }
         document.addEventListener("visibilitychange", f); onDispose { document.removeEventListener("visibilitychange", f) }
     }
     Keys(x) { k, down ->
@@ -76,28 +76,11 @@ fun TryPage(arg: String) {
             Div({ classes("controls") }) {
                 Div({ classes("knobs") }) { for ((n, id) in KNOBS) Knob(x, n, id) }
                 for (row in BUTTONS) Div({ classes("pads") }) { for ((n, id) in row) Pad(x, n, id, x?.leds?.get(id) ?: 0f) }
-                RecordRow(x, title, e?.author ?: "")
             }
         }
         Piano(x)
         P({ classes("hint", "mid", "keys-hint") }) { Text("Computer keys: A to ' play, Z and X change the octave, space is PLAY, arrows turn SELECT. Scroll or drag a knob to turn it.") }
     }
-    if (Player.recordings.isNotEmpty()) {
-        Section("Recordings", "They are gone when you close Crate: save the ones you want")
-        Div({ classes("takes") }) { for (r in Player.recordings) Panel {
-            if (r.video != null) Video(attrs = { attr("src", r.video); attr("controls", ""); attr("preload", "metadata") }) else Audio(attrs = { attr("src", r.wav); attr("controls", "") })
-            P { B { Text(r.name) }; Text(" · ${clock(r.seconds)}") }
-            Div({ classes("row") }) { if (r.video != null) Btn("Save video", "save", "main") { saveFile("${r.name}.${r.videoType}", r.video) }; Btn("Save sound (WAV)", "save") { saveFile("${r.name}.wav", r.wav) } }
-        } }
-    }
-}
-
-@Composable
-private fun RecordRow(x: Player?, title: String, maker: String) = Div({ classes("row", "record") }) {
-    val r = x?.recording
-    if (r == null) Btn("Record", "rec", "rec", off = x?.running != true || x.error != null, fill = true) { x?.record(title, maker) }
-    else Btn("Stop ${clock(r.seconds)}", "stop", "rec live", fill = true) { x.stopRecording() }
-    Span({ classes("hint") }) { Text("Video and clean sound, without a microphone") }
 }
 
 /** Follows a pointer that went down on [el] until it is released, wherever it goes. */

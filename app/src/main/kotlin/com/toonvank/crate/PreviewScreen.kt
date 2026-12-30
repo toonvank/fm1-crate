@@ -60,11 +60,10 @@ fun PreviewScreen(vm: CrateViewModel, s: Screen.Preview) {
         try {
             if (isActive) emu = x
             while (true) { delay(500); x.failed?.let { error = it } }
-        } finally { vm.stopRecording(); emu = null; x.close() }
+        } finally { emu = null; x.close() }
     }
-    LifecycleResumeEffect(emu) { emu?.paused = false; onPauseOrDispose { vm.stopRecording(); emu?.paused = true } }
-    RecordingsSheet(vm)
-    Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
+    LifecycleResumeEffect(emu) { emu?.paused = false; onPauseOrDispose { emu?.paused = true } }
+    val head = @Composable {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(vm::back) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
             Column(Modifier.weight(1f)) { Text(s.title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis); Load(emu) }
@@ -72,8 +71,9 @@ fun PreviewScreen(vm: CrateViewModel, s: Screen.Preview) {
             if (e != null) IconButton({ vm.toggleWish(e.id) }) { Icon(if (vm.lib.mark(e.id).wish) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, "Wishlist") }
             if (e != null && e.installable) IconButton({ vm.install(e) }) { Icon(Icons.Rounded.Usb, "Install") }
         }
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
-          Box(Modifier.size(minOf(maxWidth, maxHeight)).clip(RoundedCornerShape(16.dp)).background(Color.Black), Alignment.Center) {
+    }
+    val screen = @Composable { size: Modifier ->
+        Box(size.clip(RoundedCornerShape(16.dp)).background(Color.Black), Alignment.Center) {
             val x = emu
             if (x != null) Lcd(x) else if (error == null) LoadingIndicator()
             error?.let {
@@ -83,16 +83,24 @@ fun PreviewScreen(vm: CrateViewModel, s: Screen.Preview) {
                     FilledTonalButton({ run++ }) { Text("Restart") }
                 }
             }
-          }
         }
+    }
+    val hands = @Composable { keys: Modifier ->
         emu?.let { x ->
-            RecordBar(vm, x, s.title, e?.author ?: "")
             var leds by remember(x) { mutableStateOf(FloatArray(41)) }
             LaunchedEffect(x) { while (true) { val b = FloatArray(41); x.leds(b); if (!b.contentEquals(leds)) leds = b; delay(50) } }
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { for ((n, id) in KNOBS) Knob(x, n, id) }
             for (row in BUTTONS) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) { for ((n, id) in row) Pad(x, n, id, leds[id], Modifier.weight(1f)) }
-            Keys(x, leds)
+            Keys(x, leds, keys)
         }
+    }
+    if (lying()) Row(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 12.dp).padding(bottom = 8.dp), Arrangement.spacedBy(16.dp)) {
+        screen(Modifier.fillMaxHeight().aspectRatio(1f, true))
+        Column(Modifier.weight(1f).fillMaxHeight(), Arrangement.spacedBy(8.dp)) { head(); hands(Modifier.weight(1f)) }
+    } else Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
+        head()
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) { screen(Modifier.size(minOf(maxWidth, maxHeight))) }
+        hands(Modifier.height(132.dp))
         Spacer(Modifier.height(4.dp))
     }
 }
@@ -188,7 +196,7 @@ private fun keyAt(p: Offset, w: Float, h: Float): Int? {
 
 /** 27 keys, F3 to G5. Several fingers at once, and a finger can slide along them. */
 @Composable
-private fun Keys(x: EmuSession, leds: FloatArray) {
+private fun Keys(x: EmuSession, leds: FloatArray, modifier: Modifier) {
     var held by remember { mutableStateOf(emptySet<Int>()) }
     val c = MaterialTheme.colorScheme
     fun hold(now: Set<Int>) {
@@ -196,7 +204,7 @@ private fun Keys(x: EmuSession, leds: FloatArray) {
         (now - held).forEach { x.key(14 + it, true) }
         held = now
     }
-    Canvas(Modifier.fillMaxWidth().height(132.dp).semantics { contentDescription = "Keyboard, F3 to G5" }.pointerInput(x) {
+    Canvas(modifier.fillMaxWidth().semantics { contentDescription = "Keyboard, F3 to G5" }.pointerInput(x) {
         try {
             awaitPointerEventScope {
                 while (true) {

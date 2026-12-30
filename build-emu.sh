@@ -10,6 +10,7 @@ export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$BIN/aarch64-linux-android26-c
 export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$BIN/x86_64-linux-android26-clang"
 export RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384 --remap-path-prefix=$HOME=/build"
 rustup target add aarch64-linux-android x86_64-linux-android >/dev/null 2>&1
+cargo test --release --locked --lib
 for t in aarch64-linux-android:arm64-v8a x86_64-linux-android:x86_64; do
   cargo build --release --locked --lib --target "${t%%:*}"
   mkdir -p "../app/src/main/jniLibs/${t##*:}"

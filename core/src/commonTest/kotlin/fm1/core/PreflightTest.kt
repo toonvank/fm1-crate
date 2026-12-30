@@ -34,6 +34,8 @@ class PreflightTest {
         assertTrue(("loader-pairing" to Severity.WARN) in codes(loader, "FM-1_910"))
         assertFalse(codes(loader, "FM-1_015").any { it.first == "loader-pairing" })
         assertFalse(codes(loader, "FM-1_910").any { it.second == Severity.BLOCK })
+        assertTrue(("wrong-model" to Severity.BLOCK) in codes(loader, "SMK-37_016"))
+        assertTrue(("chip" to Severity.BLOCK) in codes(loader, "FM-1_910", "old", 0xB36014))
     }
 }
 

@@ -26,9 +26,10 @@ class WebMidi : Transport {
     /** USB names that proved to be an FM-1, by an install or because the user pointed at it. */
     private var names: Set<String> = Prefs["fm1names"]?.split('\n')?.filter { it.isNotEmpty() }?.toSet() ?: emptySet()
     override fun learned(d: DeviceDesc) {
-        val n = ports.values.firstOrNull { it.desc.id == d.id }?.let { it.output.name as String? } ?: d.name
-        if (n.isEmpty() || n in names) return
-        names = names + n; Prefs["fm1names"] = names.joinToString("\n")
+        val n = d.name
+        if (n.isBlank() || n == "?" || '\n' in n || n in names) return
+        names = names + n
+        runCatching { Prefs["fm1names"] = names.joinToString("\n") }
         if (access != null) scan()
     }
 
@@ -40,7 +41,7 @@ class WebMidi : Transport {
 
     /** Asks the user the first time. Call it from a click. */
     suspend fun connect() {
-        if (access != null) return
+        if (access != null) { scan(); return }
         check(supported) { "This browser cannot reach USB MIDI. Use Chrome, Edge or Firefox on a computer, or the desktop app." }
         access = try { dyn<Any>(window.navigator.asDynamic().requestMIDIAccess(js("({sysex:true})"))) } catch (e: Throwable) {
             throw Exception("The browser did not give access to MIDI. Allow \"MIDI devices\" for this page, next to its address, and try again.")
@@ -49,27 +50,44 @@ class WebMidi : Transport {
         scan()
     }
 
-    private fun list(m: dynamic): List<dynamic> { val l = ArrayList<dynamic>(); m.forEach { p: dynamic -> l.add(p) }; return l }
+    private fun list(m: dynamic): List<dynamic> {
+        val l = ArrayList<dynamic>()
+        m.forEach { p: dynamic ->
+            if (p.state == "connected" && !(p.name as String?).orEmpty().contains("Bluetooth", ignoreCase = true)) l.add(p)
+        }
+        return l
+    }
 
     /** Pairs each output with the input of the same name. A device that comes back gets a new id: it may run something else now. */
     private fun scan() {
-        val ins = list(access.inputs).filter { it.state == "connected" }.toMutableList()
+        val ins = list(access.inputs).toMutableList()
+        val outs = list(access.outputs).toMutableList()
         val next = LinkedHashMap<String, Port>()
-        for (o in list(access.outputs)) {
-            if (o.state != "connected") continue
-            val i = ins.firstOrNull { it.name == o.name } ?: ins.firstOrNull { base(it.name) == base(o.name) } ?: continue
-            ins.remove(i)
-            val key = "${o.id}|${i.id}|${o.name}"
-            val name = ((o.name as String?) ?: "?").let { if (it in names) "FM-1 ($it)" else it }
-            val had = ports[key]
-            next[key] = if (had == null) Port(DeviceDesc(name, id = ++nextId), i, o) else if (had.desc.name == name) had else Port(had.desc.copy(name = name), had.input, had.output)
+        // Reserve exact pairs before trying Windows' direction prefixes and unequal port numbers.
+        // Never guess between two possible matches or send to an unrelated output.
+        for (level in 0..2) for (o in outs.toList()) {
+            val base = base(o.name, level)
+            if (level != 0 && (base.isBlank() || outs.count { base(it.name, level) == base } != 1)) continue
+            val matches = ins.filter { base(it.name, level) == base }
+            val i = (if (level == 0) matches.firstOrNull() else matches.singleOrNull()) ?: continue
+            ins.remove(i); outs.remove(o)
+            val key = "${o.id}|${i.id}|${o.name}|${i.name}"
+            val name = (o.name as String?) ?: "?"
+            val had = ports[key]?.takeIf { it.input === i && it.output === o }
+            val desc = DeviceDesc(name, id = had?.desc?.id ?: ++nextId, learned = name in names)
+            next[key] = Port(desc, i, o)
         }
-        for ((k, p) in ports) if (k !in next) links.remove(p.desc.id)?.markLost()
+        for ((k, p) in ports) if (next[k]?.desc?.id != p.desc.id) links.remove(p.desc.id)?.markLost()
         ports = next
         devices.value = next.values.map { it.desc }
     }
     /** Windows adds "MIDIIN2 (…)" and "MIDIOUT2 (…)" around names. */
-    private fun base(n: dynamic) = (n as String?).orEmpty().replace(Regex("^MIDI(IN|OUT)\\d* \\((.*)\\)$"), "$2").trim()
+    private fun base(n: dynamic, level: Int): String {
+        val name = (n as String?).orEmpty().trim().lowercase()
+        if (level == 0) return name
+        val plain = name.replace(Regex("^midi(in|out)\\d* \\((.*)\\)$"), "$2")
+        return if (level == 1) plain else plain.replace(Regex("\\s+\\d+$"), "")
+    }
 
     override suspend fun list() = devices.value
     override suspend fun present(match: (DeviceDesc) -> Boolean) = devices.value.firstOrNull(match)
@@ -79,19 +97,33 @@ class WebMidi : Transport {
             var link: SysexLink? = null
             while (link == null) {
                 closing?.let { c -> runCatching { c.await() } }; closing = null
+                ensureActive()
+                scan()
                 val p = ports.values.firstOrNull { match(it.desc) }
                 if (p != null) link = try {
                     dyn<Any?>(Promise.all(arrayOf(p.input.open().unsafeCast<Promise<Any?>>(), p.output.open().unsafeCast<Promise<Any?>>())))
-                    WebLink(p.input, p.output, p.desc) { closing = it }.also { links[p.desc.id] = it }
-                } catch (e: CancellationException) { throw e } catch (e: Throwable) { null }       // gone again, or another program has it: try again
+                    if (ports.values.none { it.desc.id == p.desc.id }) throw LinkLost()
+                    WebLink(p.input, p.output, p.desc) { links.remove(p.desc.id); closePair(p) }.also { links[p.desc.id] = it }
+                } catch (e: Throwable) {
+                    closePair(p)
+                    if (e is CancellationException) throw e
+                    null
+                }
                 if (link == null) delay(250)
             }
             link
         }
     }
+
+    private fun closePair(p: Port) {
+        val closes = listOf(p.input, p.output).mapNotNull { port ->
+            runCatching { port.close().unsafeCast<Promise<Any?>>().catch { null } }.getOrNull()
+        }
+        closing = Promise.all(closes.toTypedArray())
+    }
 }
 
-private class WebLink(private val input: dynamic, private val output: dynamic, override val desc: DeviceDesc, private val onClose: (Promise<Any?>) -> Unit) : SysexLink {
+private class WebLink(private val input: dynamic, private val output: dynamic, override val desc: DeviceDesc, private val onClose: () -> Unit) : SysexLink {
     private val rx = Channel<ByteArray>(Channel.UNLIMITED)
     private val gone = CompletableDeferred<Unit>()
     private val buf = ArrayList<Byte>()
@@ -125,5 +157,5 @@ private class WebLink(private val input: dynamic, private val output: dynamic, o
         if (got == null && gone.isCompleted) throw LinkLost()
         return got
     }
-    override fun close() { input.onmidimessage = null; runCatching { onClose(Promise.all(arrayOf(input.close().unsafeCast<Promise<Any?>>(), output.close().unsafeCast<Promise<Any?>>()))) } }
+    override fun close() { input.onmidimessage = null; onClose() }
 }

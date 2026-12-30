@@ -114,3 +114,32 @@ impl Emu {
     pub fn leds(&self) -> [f32; 41] { lock(&self.screen).leds }
     pub fn millis(&self) -> u64 { lock(&self.core).m.soc.periph.ms() }
 }
+
+/// The cores worth running on, from each core's capacity, or from its top speed when the phone does not tell the capacity.
+/// None when they are all alike. A slow core of a phone with two kinds does a third of the work of a fast one, at nearly the same speed.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+fn fast_cores(capacity: &[u32], speed: &[u32]) -> Option<Vec<usize>> {
+    let pick = |v: &[u32], least: u32| -> Vec<usize> { (0..v.len()).filter(|&i| v[i] >= least).collect() };
+    let (all, fast) = match capacity.iter().max() {
+        Some(&m) if m > 0 => (capacity.len(), pick(capacity, m / 2)),
+        _ => (speed.len(), pick(speed, speed.iter().min()? + 1)),
+    };
+    (!fast.is_empty() && fast.len() < all).then_some(fast)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fast_cores;
+
+    #[test]
+    fn slow_cores_are_left_out() {
+        // Moto G54 (2 × A78, 6 × A55), first with and then without its capacities
+        assert_eq!(fast_cores(&[290, 290, 290, 290, 290, 290, 1024, 1024], &[]), Some(vec![6, 7]));
+        assert_eq!(fast_cores(&[], &[2_000_000, 2_000_000, 2_000_000, 2_000_000, 2_000_000, 2_000_000, 2_200_000, 2_200_000]), Some(vec![6, 7]));
+        // one fastest, three fast, four slow
+        assert_eq!(fast_cores(&[250, 250, 250, 250, 800, 800, 800, 1024], &[]), Some(vec![4, 5, 6, 7]));
+        assert_eq!(fast_cores(&[1024; 4], &[]), None);
+        assert_eq!(fast_cores(&[], &[1_800_000; 8]), None);
+        assert_eq!(fast_cores(&[], &[]), None);
+    }
+}

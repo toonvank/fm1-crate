@@ -39,6 +39,7 @@ class UpdateSession(
     private val maxRetries: Int = 3,
     /** m-bootloader's package: staging is the whole job. The staged installer writes the boot area and restarts the unit; it never acts as a step-2 loader. */
     private val installerOnly: Boolean = false,
+    private val expected: Identity? = null,
     private val onEvent: (UpdateEvent) -> Unit = {},
 ) {
     private class Stalled(val phase: Phase) : Exception()
@@ -60,10 +61,16 @@ class UpdateSession(
             var committed = false
             var handedOver = false
             try {
+                if (severalFm1(transport.list()))
+                    return UpdateResult.Refused(listOf(Problem(Severity.BLOCK, "multiple", MULTIPLE)))
                 val found = identify(link, timing.identityMs)
                 val id = found.identity
-                val inLoader = id?.isLoader == true ||
+                val inLoader = id?.fm1Loader == true ||
                     (id == null && (found.pending.any(::isReadRequest) || link.desc?.isLoader == true))
+                if (expected != null && !(if (expected.isLoader) inLoader else id == expected))
+                    return UpdateResult.Refused(listOf(Problem(Severity.BLOCK, "changed", "The FM-1 no longer reports the firmware you confirmed. Check My FM-1 and start again.")))
+                if (pkg.model != "FM-1" || (id != null && !id.fm1Running && !id.fm1Loader))
+                    return UpdateResult.Refused(listOf(Problem(Severity.BLOCK, "wrong-model", "Both the device and the package must be for the FM-1.")))
                 if (inLoader) {
                     log("Unit is already in update mode: resuming")
                     handedOver = true
@@ -121,7 +128,7 @@ class UpdateSession(
 
     private fun failedFor(p: Phase, msg: String): UpdateResult.Failed {
         val resumable = p == Phase.WAIT_LOADER || p == Phase.WRITING || p == Phase.WAIT_RETURN
-        val tail = if (resumable) " Leave the FM-1 in update mode (black screen, three key-light flashes), reconnect if needed, then press Resume. Do not power-cycle it twice in a row."
+        val tail = if (resumable) " Keep the FM-1 powered and connected while you check its status."
                    else " Nothing was written; the FM-1 keeps its current firmware."
         return UpdateResult.Failed(p, msg + tail, resumable)
     }
@@ -184,7 +191,7 @@ class UpdateSession(
         val ok = Identities.matches(id.text, pkg.product)
         // A firmware may give the unit a name of its own. It just told us who it is, so it can be found again.
         if (ok) bl.desc?.takeIf { !looksFm1(it) }?.let { transport.learned(it) }
-        phase(Phase.DONE, if (ok) "Done: the FM-1 reports ${id.text}" else "Done (identity ${id.text} differs from ${pkg.product})")
+        phase(Phase.DONE, if (ok) "Done: the FM-1 reports ${id.text}" else "Could not verify: ${id.text} differs from ${pkg.product}")
         return UpdateResult.Success(id.text, ok)
     }
 
@@ -195,8 +202,10 @@ class UpdateSession(
      * Open the next device worth asking: known FM-1 family first, then anything new that is not already rejected.
      * Never returns a bystander that was attached before the install started.
      */
-    private suspend fun openNext(): SysexLink? =
-        transport.open(500, ::looksFm1) ?: transport.open(500) { candidate(it) && it.id !in rejected }
+    private suspend fun openNext(): SysexLink? {
+        if (severalFm1(transport.list())) return null
+        return transport.open(500, ::looksFm1) ?: transport.open(500) { candidate(it) && it.id !in rejected }
+    }
 
     private fun reject(l: SysexLink) { val d = l.desc; if (d != null && !looksFm1(d)) rejected += d.id }
 
@@ -210,7 +219,7 @@ class UpdateSession(
                 try {
                     val f = identify(l, timing.identityMs)
                     val id = f.identity
-                    val loader = id?.isLoader == true ||
+                    val loader = id?.fm1Loader == true ||
                         (id == null && (f.pending.any(::isReadRequest) || l.desc?.isLoader == true))
                     if (loader) { keep = true; return l to f.pending }
                     reject(l)
@@ -231,8 +240,8 @@ class UpdateSession(
                 var keep = false
                 try {
                     val id = identify(l, timing.identityMs).identity
-                    if (id != null && !id.isLoader) { keep = true; return l to id }
-                    if (id == null) reject(l)
+                    if (id != null && id.fm1Running) { keep = true; return l to id }
+                    if (id?.fm1Loader != true) reject(l)
                 } catch (e: LinkLost) { /* still rebooting */
                 } finally { if (!keep) runCatching { l.close() } }
             }

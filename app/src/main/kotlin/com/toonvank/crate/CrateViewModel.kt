@@ -1,6 +1,7 @@
 package com.toonvank.crate
 
 import android.app.Application
+import android.media.AudioDeviceInfo
 import android.net.Uri
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -13,12 +14,14 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import fm1.core.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -176,33 +179,72 @@ class CrateViewModel(private val app: Application) : AndroidViewModel(app) {
         hub = hub.copy(ratings = r.user?.ratings ?: hub.ratings, scores = r.scores.ifEmpty { hub.scores }); message = "Your rating is on the hub"
     }.invokeOnCompletion { hub.state?.let { s -> if (!s.startsWith("Synced")) message = s } }
 
-    // ---- recordings of previews ----
+    // ---- recordings of the FM-1 over USB ----
     private val recDir = File(app.filesDir, "recordings")
     var recorder by mutableStateOf<Recorder?>(null); private set
     var savingRecording by mutableStateOf(false); private set
     var recordings by mutableStateOf(emptyList<Recording>()); private set
-    var showRecordings by mutableStateOf(false)
-    private var recorded: EmuSession? = null
+    /** The take the studio was opened on; null when it is closed. */
+    var studio by mutableStateOf<String?>(null); private set
+    fun openStudio(name: String? = recordings.firstOrNull()?.name) { studio = name }
+    fun closeStudio() { studio = null }
+    private var usbJob: Job? = null
     init {
         viewModelScope.launch {
             recordings = withContext(Dispatchers.IO) { recDir.listFiles { f -> f.extension == "part" }?.forEach { it.delete() }; Recording.all(recDir) }
         }
     }
-    fun record(x: EmuSession, title: String, maker: String) {
-        if (recorder != null || savingRecording) return
+    fun record(input: AudioDeviceInfo) {
+        if (flow != null || tab != Tab.UNIT || recorder != null || savingRecording) return
         if (app.filesDir.usableSpace < 300_000_000) { message = "Too little free space to record"; return }
+        val what = if (probe is Probe.Running) onUnit?.name?.takeIf { !it.startsWith("Unknown firmware") } else null
         val at = java.text.SimpleDateFormat("yyyy-MM-dd HH.mm.ss", java.util.Locale.US).format(java.util.Date())
-        val r = Recorder(recDir, title.replace(Regex("[^\\p{L}\\p{N} ._-]"), "").trim(' ', '.').take(60).ifEmpty { "FM-1" } + " " + at, title, maker) { error ->
+        val name = what.orEmpty().replace(Regex("[^\\p{L}\\p{N} ._-]"), "").trim(' ', '.').take(60).ifEmpty { "FM-1" } + " " + at
+        val r = Recorder(recDir, name) { error ->
             val all = Recording.all(recDir)
-            viewModelScope.launch { recorder = null; recorded?.recorder = null; recorded = null; savingRecording = false; recordings = all; if (error != null) message = error else if (stack.lastOrNull() is Screen.Preview) showRecordings = true else message = "Recording saved, see My FM-1" }
+            viewModelScope.launch {
+                usbJob?.cancel(); usbJob = null; recorder = null; savingRecording = false; recordings = all
+                // What went wrong with the input says more than an empty file.
+                if (error != null) { if (message == null) message = error }
+                else if (message == null && tab == Tab.UNIT && stack.isEmpty() && flow == null) openStudio(name)
+                else if (message == null) message = "Recording saved in My FM-1 › Studio"
+            }
         }
-        recorder = r; recorded = x; x.recorder = r
+        recorder = r
+        usbJob = viewModelScope.launch {
+            try { withContext(Dispatchers.IO) { captureUsb(input, r) } }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { message = e.message ?: "USB recording stopped." }
+            finally { r.finish() }
+        }
     }
+    /** The reader closes the take when it has left its loop. */
     fun stopRecording() {
-        val r = recorder ?: return
-        recorded?.recorder = null; recorded = null; recorder = null; savingRecording = true; r.finish()
+        if (recorder == null) return
+        recorder = null; savingRecording = true; usbJob?.cancel()
     }
     fun deleteRecording(r: Recording) = viewModelScope.launch { recordings = withContext(Dispatchers.IO) { r.wav.delete(); r.video?.delete(); Recording.all(recDir) } }
+    /** What is being made for sharing, and how far it is. */
+    var exporting by mutableStateOf<Pair<String, Float>?>(null); private set
+    private val outDir = File(app.cacheDir, "shared")
+    fun export(r: Recording, cut: fm1.core.Cut, video: Boolean, peaks: FloatArray, text: androidx.compose.ui.text.TextMeasurer, then: (File) -> Unit) {
+        if (exporting != null) return
+        val what = if (video) "Filming the tape" else "Writing the sound"; exporting = what to 0f
+        viewModelScope.launch {
+            val f = File(outDir, r.name + if (video) " tape.mp4" else " cut.wav")
+            runCatching { withContext(Dispatchers.Default) {
+                outDir.mkdirs(); outDir.listFiles()?.forEach { it.delete() }
+                val p: (Float) -> Unit = { v -> exporting = what to v }
+                if (video) exportVideo(r.wav, cut, peaks, r.name.replace(Regex(" \\d{4}-\\d\\d-\\d\\d .*"), ""), text, f, p) else exportWav(r.wav, cut, f, p)
+            } }.onSuccess { then(f) }.onFailure { message = "That did not work: ${it.message}" }
+            exporting = null
+        }
+    }
+    fun keepCut(r: Recording, cut: fm1.core.Cut, then: (String) -> Unit) = viewModelScope.launch {
+        var n = 2; val base = r.name.replace(Regex(" cut \\d+$"), ""); while (File(recDir, "$base cut $n.wav").exists()) n++
+        val name = "$base cut $n"
+        runCatching { withContext(Dispatchers.IO) { exportWav(r.wav, cut, File(recDir, "$name.wav")) {}; Recording.all(recDir) } }.onSuccess { recordings = it; then(name) }.onFailure { message = "That could not be saved: ${it.message}" }
+    }
     fun saveRecording(f: File, to: Uri) = viewModelScope.launch {
         val ok = withContext(Dispatchers.IO) { runCatching { app.contentResolver.openOutputStream(to, "wt")!!.use { o -> f.inputStream().use { it.copyTo(o) } } }.isSuccess }
         message = if (ok) "Saved" else "That could not be saved there"
@@ -238,19 +280,33 @@ class CrateViewModel(private val app: Application) : AndroidViewModel(app) {
     val installer = Installer(AppScope.scope, sim ?: midi, phoneJournal(app), host, { catalog }, { newChip }, ::now)
     val flow get() = host.flow
     var probe by mutableStateOf<Probe?>(null); private set
+    private var checkedPort: Int? = null
     var probing by mutableStateOf(false); private set
-    fun check() {
-        if (probing || installer.busy) return
+    var others by mutableStateOf(emptyList<DeviceDesc>()); private set
+    fun check(chosen: DeviceDesc? = null) {
+        if (probing || flow != null) return
         probing = true
         viewModelScope.launch {
             try {
-                val p = probeDevice(installer.transport); probe = p
-                if (p is Probe.Running) { edit { it.reconcile(p.identity.text, catalog, now()) }; if (!installer.busy) installer.forgetInterrupted() }
+                installer.inspect { transport ->
+                    if (chosen != null) {
+                        if (!answersAsFm1(transport, chosen.id)) { message = "${chosen.name} did not answer as an FM-1"; return@inspect }
+                        transport.learned(chosen)
+                    }
+                    val p = probeDevice(transport)
+                    if (flow != null) return@inspect
+                    probe = p
+                    checkedPort = if (p is Probe.Running) transport.present { it.looksLikeFm1() }?.id else null
+                    if (p is Probe.Running) { edit { it.reconcile(p.identity.text, catalog, now()) }; installer.forgetInterrupted() }
+                }
             } finally { probing = false }
         }
     }
     /** What is on the unit: only if the history agrees with what the unit says (many firmwares share an identity). */
-    val onUnit: InstallRecord? get() = (probe as? Probe.Running)?.let { p -> lib.current?.takeIf { Identities.matches(p.identity.text, it.product) } } ?: lib.current
+    val onUnit: InstallRecord? get() {
+        val p = probe as? Probe.Running ?: return lib.current
+        return lib.current?.takeIf { Identities.matches(p.identity.text, it.product) }
+    }
 
     fun install(e: CatalogEntry) {
         val src = e.packageSource ?: return
@@ -278,10 +334,25 @@ class CrateViewModel(private val app: Application) : AndroidViewModel(app) {
 
     init {
         loadCatalog(); rescan(); syncNow(); hubSync()
-        viewModelScope.launch { midi.devices.map { l -> l.map { it.second }.filter { it.looksLikeFm1() }.map { it.id } }.distinctUntilChanged().collect { ids ->
-            if (flow is Flow.Running || sim != null) return@collect
-            if (ids.isEmpty()) probe = null else { delay(700); check() }
-        } }
+        if (sim == null) viewModelScope.launch {
+            midi.devices.map { ports -> ports.map { it.second } }.distinctUntilChanged().collectLatest { devices ->
+                others = devices.filterNot { it.looksLikeFm1() }
+                if (flow != null) return@collectLatest
+                if (devices.size == others.size) probe = Probe.NotFound
+                else {
+                    delay(700)
+                    while (probing) delay(100)
+                    if (probe !is Probe.Running || devices.singleOrNull { it.looksLikeFm1() }?.id != checkedPort) check()
+                }
+            }
+        }
+        viewModelScope.launch {
+            var wasOpen = false
+            snapshotFlow { flow != null }.collect { open ->
+                if (wasOpen && !open) check()
+                wasOpen = open
+            }
+        }
         if (sim != null) viewModelScope.launch { delay(1500); check() }
     }
 }
