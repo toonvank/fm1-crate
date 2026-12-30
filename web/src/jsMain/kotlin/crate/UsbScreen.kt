@@ -12,12 +12,15 @@ import org.w3c.dom.CanvasRenderingContext2D
 import org.w3c.dom.HTMLCanvasElement
 
 @Composable
-fun UsbScreen(id: Identity) = key(id) {
-    var watching by remember { mutableStateOf(false) }
+fun UsbScreen(id: Identity, recording: () -> Boolean) = key(id) {
+    var watching by remember { mutableStateOf(Crate.startWatching(id)) }
     var error by remember { mutableStateOf<String?>(null) }
     var live by remember { mutableStateOf(false) }
     var full by remember { mutableStateOf<(() -> Unit)?>(null) }
-    val build = Crate.entry(Crate.onUnit?.entryId)?.takeIf { it.bigScreen != null }
+    val current = Crate.onUnit
+    val entry = Crate.entry(current?.entryId)
+    val expect = screenHint(entry, current)
+    val build = entry?.takeIf { it.bigScreen != null && current?.hasScreenPatch != true }
     Panel("usb-screen") {
         Div({ classes("row") }) {
             H3 { Text("USB · ${id.text}") }
@@ -29,12 +32,13 @@ fun UsbScreen(id: Identity) = key(id) {
         P({ classes("hint"); attr("role", "status") }) {
             Text(error ?: when {
                 !id.canTryMirror -> "M-VAVE's own firmware does not send its screen. Discover has a filter for the ones that do: Live screen built in."
-                !watching -> "See your FM-1's display here, as large as you like. Many custom firmwares send it, but not all."
+                !watching -> expect ?: "See your FM-1's display here, as large as you like. Many custom firmwares send it, but not all."
                 live -> "Live from the FM-1"
+                current?.hasScreenPatch == true -> "Waiting for a redraw. Turn a knob or change pages on the FM-1."
                 else -> "Asking the FM-1 for its screen…"
             })
         }
-        if (error != null && build != null) Link(build.bigScreenPage, "Big Screen version of ${build.name}", "btn")
+        if (!watching && build != null) Link(build.bigScreenPage, "Big Screen version of ${build.name}", "btn")
         if (watching) {
             val canvas = remember { (document.createElement("canvas") as HTMLCanvasElement).apply { width = LCD_SIDE; height = LCD_SIDE } }
             Div({ classes("mirror"); attr("role", "img"); label("Live FM-1 display"); ref { box ->
@@ -61,7 +65,14 @@ fun UsbScreen(id: Identity) = key(id) {
                         live = true
                     }
                 } catch (e: CancellationException) { throw e }
-                catch (e: Throwable) { error = e.message ?: "Screen sharing stopped."; watching = false }
+                catch (e: NoScreenData) {
+                    watching = false
+                    error = e.hint(Crate.onUnit)
+                    e.offer(Crate.catalog, Crate.probe, Crate.onUnit)?.let {
+                        if (recording()) error = "Finish your recording, then try again to add the live screen patch."
+                        else Crate.offerScreen(it)
+                    }
+                } catch (e: Throwable) { error = e.message ?: "Screen sharing stopped."; watching = false }
             }
         }
     }

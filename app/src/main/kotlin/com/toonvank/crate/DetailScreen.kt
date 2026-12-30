@@ -23,6 +23,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import fm1.core.CatalogEntry
+import fm1.core.releaseSha
+import fm1.core.screenPatch
 
 @Composable
 private fun Label(icon: ImageVector, text: String) { Icon(icon, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text(text) }
@@ -67,7 +69,7 @@ private fun Facts(vm: CrateViewModel, e: CatalogEntry) {
         }
         if (e.installable) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val on = vm.onUnit
-            Button({ vm.install(e) }, Modifier.weight(1f).height(56.dp)) { Label(Icons.Rounded.Usb, if (on?.entryId == id && on.sha256.isNotEmpty() && on.sha256 != e.sha256) "Update" else "Install") }
+            Button({ vm.install(e) }, Modifier.weight(1f).height(56.dp)) { Label(Icons.Rounded.Usb, if (on?.entryId == id && on.sha256.isNotEmpty() && on.releaseSha != e.sha256) "Update" else "Install") }
             if (Emulator.available) FilledTonalButton({ vm.preview(e) }, Modifier.weight(1f).height(56.dp)) {
                 val p = vm.downloads[id]
                 if (p != null) { CircularWavyProgressIndicator({ p }, Modifier.size(24.dp)); Spacer(Modifier.width(8.dp)); Text("Try it") } else Label(Icons.Rounded.PlayArrow, "Try it")
@@ -91,6 +93,7 @@ private fun Facts(vm: CrateViewModel, e: CatalogEntry) {
             e.license?.let { Tag(it) }
             if (e.builtFromSource) Tag("built from source")
             if (e.sendsScreen) Tag("live screen")
+            if (e.screenPatch != null) Tag("live screen patch available")
             if (e.usbKeyboard) Tag("can act as a USB keyboard")
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

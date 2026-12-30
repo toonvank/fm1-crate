@@ -297,6 +297,7 @@ class CrateViewModel(private val app: Application) : AndroidViewModel(app) {
                     val p = probeDevice(transport)
                     if (flow != null) return@inspect
                     probe = p
+                    if ((p as? Probe.Running)?.identity?.text != watchOnce) watchOnce = null
                     checkedPort = if (p is Probe.Running) transport.present { it.looksLikeFm1() }?.id else null
                     if (p is Probe.Running) { edit { it.reconcile(p.identity.text, catalog, now()) }; installer.forgetInterrupted() }
                 }
@@ -313,6 +314,22 @@ class CrateViewModel(private val app: Application) : AndroidViewModel(app) {
         val src = e.packageSource ?: return
         installer.prepare(Target(e.name, e.id, e.version, e.chip, true)) { p -> withContext(Dispatchers.IO) { packages.download(src, e.sha256!!, e.size, p).readBytes() } }
     }
+    fun offerScreen(offer: ScreenOffer) {
+        if (flow != null || probing || tab != Tab.UNIT || stack.isNotEmpty()) return
+        val e = offer.entry
+        val src = e.packageSource ?: return
+        installer.prepareScreen(offer) { p -> withContext(Dispatchers.IO) { packages.download(src, e.sha256!!, e.size, p).readBytes() } }
+    }
+    private var watchOnce: String? = null
+    fun showPatched(f: Flow.Finished) {
+        if (flow !== f) return
+        watchOnce = (f.result as UpdateResult.Success).identity
+        probe = null
+        tab = Tab.UNIT
+        stack.clear()
+        installer.dismiss()
+    }
+    fun startWatching(id: Identity): Boolean = (watchOnce == id.text).also { watchOnce = null }
     fun openFile(u: Uri, preview: Boolean) = viewModelScope.launch {
         withContext(Dispatchers.IO) { runCatching { packages.import(app.contentResolver.openInputStream(u)!!.use { s -> s.readBytes().also { require(it.size <= MAX_FIRMWARE_BYTES) { "too large" } } }) } }
             .onSuccess { (f, p) ->

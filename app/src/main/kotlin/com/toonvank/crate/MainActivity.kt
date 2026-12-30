@@ -62,7 +62,7 @@ fun Root(vm: CrateViewModel) {
     LaunchedEffect(vm.message) { vm.message?.let { snack.showSnackbar(it); vm.message = null } }
     // Asked for when there is something to show: the progress of an install.
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    val confirming = vm.flow is Flow.Confirm
+    val confirming = vm.flow is Flow.Prompt
     LaunchedEffect(confirming) { if (confirming && Build.VERSION.SDK_INT >= 33) ask.launch(Manifest.permission.POST_NOTIFICATIONS) }
     BackHandler(vm.stack.isEmpty() && vm.tab != Tab.DISCOVER) { vm.tab = Tab.DISCOVER }
     BackHandler(vm.stack.isNotEmpty()) { vm.back() }

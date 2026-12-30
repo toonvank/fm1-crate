@@ -15,9 +15,23 @@ class PreflightTest {
 
     @Test fun customToCustomBlocked() = assertTrue(("custom-over-custom" to Severity.BLOCK) in codes(Identity("FM-1_900"), "FM-1_910"))
 
+    @Test fun aPackageWithFeluccasLoaderGoesStraightOver() {
+        val pkg = makePackage("FM-1_910", ownLoader = true)
+        assertTrue(pkg.ownLoader); assertFalse(makePackage("FM-1_910").ownLoader)
+        assertFalse(Preflight.blocked(Preflight.check(Identity("FM-1_900"), pkg)))
+        assertTrue(Preflight.check(Identity("FM-1_8000014"), pkg, open = true).any { it.code == "fm1-open" })
+    }
+
     @Test fun customToStockAllowed() = assertFalse(codes(Identity("FM-1_900"), "FM-1_015").any { it.second == Severity.BLOCK })
 
-    @Test fun fm1OpenBlocked() = assertTrue(("fm1-open" to Severity.BLOCK) in codes(Identity("FM-1_8000014"), "FM-1_015"))
+    @Test fun fm1OpenBlocked() = assertEquals(listOf("fm1-open"),
+        Preflight.check(Identity("FM-1_8000014"), makePackage("FM-1_015"), open = true).filter { it.severity == Severity.BLOCK }.map { it.code })
+
+    /** 84 firmwares on the hub have a code that starts with FM-1_8; that alone says nothing. */
+    @Test fun aCodeLikeFm1OpensIsNotEnough() = listOf("FM-1_860", "FM-1_8000500", "FM-1_81010400").forEach { code ->
+        assertFalse(codes(Identity(code), "FM-1_015").any { it.second == Severity.BLOCK }, code)
+        assertTrue(("custom-over-custom" to Severity.BLOCK) in codes(Identity(code), "FM-1_910"), code)
+    }
 
     @Test fun wrongModelBlocked() = assertTrue(("wrong-model" to Severity.BLOCK) in codes(Identity("FM-1_015"), "SMK-37 Pro_016"))
 

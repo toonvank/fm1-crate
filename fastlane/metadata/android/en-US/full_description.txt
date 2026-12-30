@@ -9,6 +9,6 @@ FM-1 Crate is for owners of the M-VAVE FM-1 pocket synth, and for anyone curious
 * Sync through one file you own, in a place you choose
 * No ads, no analytics, no account needed
 
-Installing firmware is at your own risk. It has been tested against a simulated FM-1, not yet on a real one.
+Installing firmware is at your own risk. The Linux version has installed firmware on a real FM-1. The Android version and the experimental live screen patch have only been tested with a simulated one.
 
 The firmwares are made by many different people, each under its own licence, and some are not free software. The app downloads one only when you ask for it. FM-1 Crate is not affiliated with M-VAVE.

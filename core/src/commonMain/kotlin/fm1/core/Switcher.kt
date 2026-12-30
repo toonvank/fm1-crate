@@ -12,8 +12,8 @@ sealed interface SwitchResult {
 }
 
 /**
- * Custom -> stock -> custom. Moving between two custom firmwares directly can leave a unit unresponsive,
- * so the first hop installs stock V15 and waits until the unit answers as stock before the second hop starts.
+ * Custom -> stock -> custom, for packages that need M-VAVE's updater or when staging a direct switch was refused.
+ * Wait until the unit answers as stock V15 before starting the second hop.
  * [onEvent] gets the hop number (1 = stock, 2 = target) with every session event.
  */
 class Switcher(
@@ -24,12 +24,13 @@ class Switcher(
     private val timing: Timing = Timing(),
     private val targetRetries: Int = 2,
     private val expected: Identity? = null,
+    private val expectedPort: Int? = null,
     private val onHop: (Int, FirmwarePackage) -> Unit = { _, _ -> },
     private val onEvent: (Int, UpdateEvent) -> Unit = { _, _ -> },
 ) {
     suspend fun run(): SwitchResult {
         onHop(1, stock)
-        val first = UpdateSession(transport, stock, "any", timing = timing, expected = expected) { onEvent(1, it) }.run()
+        val first = UpdateSession(transport, stock, "any", timing = timing, expected = expected, expectedPort = expectedPort) { onEvent(1, it) }.run()
         if (first !is UpdateResult.Success) return SwitchResult.StockFailed(first)
         if (!first.verified) return SwitchResult.StockFailed(UpdateResult.Failed(Phase.VERIFYING,
             "The FM-1 reported ${first.identity} instead of official V15. The second write was not started. Check My FM-1.", false))

@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.4.1 (30 December 2026)
+
+**Live screen patches (experimental).** When **My FM-1 → Show live screen** gets no picture from a supported firmware,
+Crate offers to install a modified copy. It names the release, waits for confirmation, rechecks the USB port and firmware,
+then installs it in one write and opens the viewer after restart. Back up your sounds and songs first.
+
+**Install → Add live screen** also works when choosing a firmware. **Live screen patch available** in Discover lists the 20
+tested releases, including KMEN and NACHTFAHRT. Five share their USB code with other firmwares, so Crate only offers those
+when you pick the release yourself. The patches were tested in an emulator; they still need testing on hardware.
+
+Switching from one custom firmware to another takes one write instead of two for nearly every firmware. V15 in between is only needed for the few that come
+with M-VAVE's own update loader.
+
+My FM-1 says beforehand when the firmware on it does not send its screen, and links to its Big Screen version if there is one.
+
+Recording on the web and on the desktop is one button. Crate finds your FM-1 among the audio inputs by itself, also on Linux, which calls most of them
+"pid.codes Test PID", and shows the list only when it cannot tell.
+
+Fixed: once a firmware whose version code starts with FM-1_8 was on your FM-1, Crate installed nothing over it, not even the official V15. It took all 84 of
+them for M-VAVE's FM1 Open. Now it asks the FM-1 itself. 68 of them are switched like any other firmware.
+
+FM1 Open and the 16 firmwares built on it still have to go back to V15 with [M-VAVE's own page](https://open.m-vave.com/fm1-workbench), which also puts V15's
+sounds back. Crate now says so. An FM1 Open update that was cut off is recognised, so the official V15 can finish it.
+
 ## 0.4.0 (30 December 2026)
 
 The live screen on My FM-1 works with many more firmwares. Next to fm1-base's mirror, Crate now reads FM-1 Big Screen, versions 1 and 2, and finds out by itself

@@ -27,9 +27,9 @@ object Preflight {
     /**
      * Safety checks before writing anything. [current] is the identity the unit reports now (null = not read);
      * [jedecId] is the flash chip ID if the running firmware reported it (null = unknown); [chipClass] is the
-     * catalog's chip compatibility tag for the package ("old", "new" or "any").
+     * catalog's chip compatibility tag for the package ("old", "new" or "any"). [open]: the unit runs M-VAVE's FM1 Open or a firmware built on it.
      */
-    fun check(current: Identity?, pkg: FirmwarePackage, chipClass: String = "any", jedecId: Int? = null, mboot: MbootInfo? = null): List<Problem> {
+    fun check(current: Identity?, pkg: FirmwarePackage, chipClass: String = "any", jedecId: Int? = null, mboot: MbootInfo? = null, open: Boolean = false): List<Problem> {
         val out = ArrayList<Problem>()
         if (current == null) {
             out += Problem(Severity.BLOCK, "no-device", "No FM-1 found. Switch it on, connect a USB data cable and open My FM-1 to check for a different MIDI name.")
@@ -55,10 +55,10 @@ object Preflight {
             out += Problem(Severity.WARN, "power", POWER_ADVICE)
             return out
         }
-        if (current.text.startsWith("FM-1_8")) {
-            out += Problem(Severity.BLOCK, "fm1-open", "The unit runs M-VAVE's FM1 Open, which only accepts its own updater. Use the FM1 Open workbench to return to stock V15 first.")
-        } else if (!current.isStock && !isStockProduct(pkg.product)) {
-            out += Problem(Severity.BLOCK, "custom-over-custom", "Installing one custom firmware straight over another has bricked units. Install stock V15 first, then this firmware.")
+        if (open) {
+            out += Problem(Severity.BLOCK, "fm1-open", "This FM-1 runs M-VAVE's FM1 Open, or a firmware built on it. Go back to V15 with M-VAVE's own page first, which also puts V15's sounds back: open.m-vave.com/fm1-workbench. After that, Crate can install anything again.")
+        } else if (!current.isStock && !isStockProduct(pkg.product) && !pkg.ownLoader) {
+            out += Problem(Severity.BLOCK, "custom-over-custom", "This firmware comes with M-VAVE's own update loader, which other firmwares refuse. Install stock V15 first, then this firmware.")
         }
         if (current.text == pkg.product) {
             out += Problem(Severity.WARN, "same-version", "The unit already reports ${pkg.product}. The firmware or loader may refuse a repeat install.")

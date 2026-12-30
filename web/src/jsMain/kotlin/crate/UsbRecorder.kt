@@ -2,6 +2,7 @@ package crate
 
 import androidx.compose.runtime.*
 import fm1.core.Probe
+import fm1.core.soundsLikeFm1
 import kotlinx.browser.window
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
@@ -68,10 +69,10 @@ class Recording(ctx: dynamic, private val node: dynamic, private val title: Stri
     }
 }
 
-private data class InputDevice(val id: String, val label: String)
+internal data class InputDevice(val id: String, val label: String)
 
-/** Audio and MIDI can have different names, and a firmware may offer just one. Never record the default route. */
-private class UsbRecorderState {
+/** Finds the FM-1 among the audio inputs and asks only when it cannot tell. Never records the default route. */
+internal class UsbRecorderState {
     private val media = window.navigator.asDynamic().mediaDevices
     private var stream: dynamic = null
     private var context: dynamic = null
@@ -88,7 +89,8 @@ private class UsbRecorderState {
             it.deviceId != "" && it.label != "" }.map { InputDevice(it.deviceId as String, it.label as String) }
     }
 
-    fun choose() = Crate.act {
+    /** The one button. Records the FM-1 if exactly one input is it, else shows what there is. */
+    fun record() = Crate.act {
         if (busy || recording != null || disposed) return@act
         busy = true; note = null; chosen = null; inputs = emptyList()
         try {
@@ -100,19 +102,26 @@ private class UsbRecorderState {
                 try { if (!disposed) inputs = devices() }
                 finally { permission.asDynamic().getTracks().forEach { track: dynamic -> track.stop() } }
             }
-            if (inputs.isEmpty()) note = "No named audio inputs found. Check that the firmware sends USB audio."
+            val mine = inputs.filter { soundsLikeFm1(it.label, Crate.midiName) }
+            if (mine.size == 1) { inputs = emptyList(); open(mine[0]) }
+            else note = when {
+                inputs.isEmpty() -> "No audio inputs found. Check that the firmware sends USB audio."
+                mine.isEmpty() -> "None of these goes by the name of your FM-1. Its firmware may not send sound over USB. If you do see it here, pick it."
+                else -> "More than one of these could be your FM-1. Pick the right one."
+            }
         } catch (e: Throwable) { note = "Cannot list audio inputs. Allow microphone access and try again. ${e.message.orEmpty()}" }
         finally { busy = false }
     }
 
-    fun start(input: InputDevice) = Crate.act {
-        if (busy || recording != null || disposed) return@act
-        busy = true; note = null
+    fun start(input: InputDevice) = Crate.act { if (!busy && recording == null && !disposed) open(input) }
+
+    private suspend fun open(input: InputDevice) {
+        busy = true; note = null; chosen = input
         try {
             val options = js("({audio:{deviceId:{},channelCount:{ideal:2},echoCancellation:false,noiseSuppression:false,autoGainControl:false}})")
             options.audio.deviceId.exact = input.id
             stream = dyn<Any>(media.getUserMedia(options))
-            if (disposed) return@act
+            if (disposed) return
             val track = stream.getAudioTracks()[0]
             check(track != null && track.readyState == "live" && track.getSettings().deviceId == input.id) { "The selected input is unavailable." }
             // Firefox wants the context at the input's own rate; Chrome converts to 44.1 kHz.
@@ -123,7 +132,7 @@ private class UsbRecorderState {
             }
             dyn<Unit>(context.resume())
             dyn<Unit>(context.audioWorklet.addModule("emu/tap.js"))
-            if (disposed) return@act
+            if (disposed) return
             val what = if (Crate.probe is Probe.Running) Crate.onUnit?.name?.takeIf { !it.startsWith("Unknown firmware") } else null
             recording = Recording(context, source, what ?: "FM-1") { take ->
                 Recording.takes = listOf(take) + Recording.takes
@@ -149,20 +158,16 @@ private class UsbRecorderState {
 }
 
 @Composable
-fun UsbRecorder() {
-    val usb = remember { UsbRecorderState() }
+internal fun UsbRecorder(usb: UsbRecorderState) {
     DisposableEffect(usb) { onDispose { usb.dispose() } }
     Panel {
         H3 { Text("Record your FM-1") }
         val rec = usb.recording
         if (rec == null) {
-            P({ classes("hint") }) { Text("In stereo, straight over USB. The FM-1's firmware must send its sound over USB; not every firmware does. Browsers call this microphone access.") }
-            Btn(if (usb.inputs.isEmpty()) "Choose audio input" else "Refresh audio inputs", "usb", off = usb.busy) { usb.choose() }
+            P({ classes("hint") }) { Text("Records in stereo if your firmware sends USB audio. Crate finds the FM-1 or asks you to choose an input.${if (onDesktop) "" else " Your browser may briefly open the default microphone to list inputs."}") }
+            Btn("Record", "rec", "rec", off = usb.busy, fill = true) { usb.record() }
             if (usb.inputs.isNotEmpty()) Div({ classes("row") }) {
-                for (input in usb.inputs) Chip(input.label, usb.chosen == input) { if (!usb.busy) usb.chosen = input }
-            }
-            usb.chosen?.let { input ->
-                Btn("Record ${input.label}", "rec", "rec", off = usb.busy, fill = true) { usb.start(input) }
+                for (input in usb.inputs) Chip(input.label, false) { usb.start(input) }
             }
         } else {
             P { Text("${usb.chosen?.label} · WAV · 10 min max") }

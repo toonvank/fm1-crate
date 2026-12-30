@@ -134,7 +134,7 @@ app.whenReady().then(() => {
     if (d.mediaTypes?.length !== 1 || d.mediaTypes[0] !== 'audio') return done(false);
     if (listens) return done(true);
     dialog.showMessageBox(win, { type: 'question', message: 'Allow audio input for USB recording?',
-      detail: 'Crate may open the default microphone briefly to list inputs. Choose the FM-1 before recording.',
+      detail: 'Crate may open the default microphone briefly to list inputs. It records from the FM-1 or asks you to choose an input.',
       buttons: ['Cancel', 'Allow'], defaultId: 0, cancelId: 0 }).then(({ response }) => { listens = response === 1; done(listens); }, () => done(false));
   });
   session.defaultSession.setPermissionCheckHandler((_, p, origin, d) =>

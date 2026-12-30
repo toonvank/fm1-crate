@@ -2,9 +2,108 @@ package fm1.core
 
 import java.io.File
 import java.time.LocalDate
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import kotlin.test.*
 
 class RealFilesTest {
+    /** Optional local packages; only the pinned releases are ever read. */
+    @Test fun liveScreenPackages() {
+        val dir = System.getenv("FM1_TEST_PACKAGES")?.let(::File) ?: return
+        for (patch in screenPatches) {
+            val bytes = File(dir, "${patch.original}.fwsc").readBytes()
+            val before = bytes.copyOf()
+            val source = FirmwarePackage.parse(bytes)
+            val patched = patch.apply(source)
+            assertContentEquals(before, bytes)
+            assertEquals(source.product, patched.product)
+            assertEquals(patch.result, patched.sha256)
+            assertContentEquals(before.copyOfRange(0x47, 0x4414), patched.raw.copyOfRange(0x47, 0x4414))
+            assertContentEquals(before.copyOfRange(0x93014, before.size), patched.raw.copyOfRange(0x93014, before.size))
+            assertFailsWith<VerifyException> { patch.apply(patched) }
+        }
+        println("Checked ${screenPatches.size} original and patched packages")
+    }
+
+    @Test fun kmenLiveScreenInstallAndRecovery() = runTest {
+        val dir = System.getenv("FM1_TEST_PACKAGES")?.let(::File) ?: return@runTest
+        val path = System.getenv("FM1_TEST_CATALOG")?.takeIf { it.isNotBlank() } ?: return@runTest
+        val catalog = CatalogParser.parse(File(path).readText())
+        val e = catalog.fm1.single { it.id == "kmen" }
+        val patch = assertNotNull(e.screenPatch)
+        val pkg = FirmwarePackage.parse(File(dir, "${patch.original}.fwsc").readBytes())
+        val short = Identity("FM-1_236")
+        val unit = MockFm1(backgroundScope, patch.apply(pkg), short.text).apply {
+            fullIdentity = patch.product
+            newIdentity = short.text
+            start()
+        }
+        val probe = probePort(unit, checkScreen = true)
+        val quiet = NoScreenData(ScreenSource(probe.port!!, short, probe.product!!))
+        val offer = assertNotNull(quiet.offer(catalog, probe.probe, null))
+        var saved: String? = null
+        val journal = InstallJournal({ 1L }, { saved }) { saved = it }
+        val cache = mutableMapOf(patch.original to pkg.raw)
+        val history = mutableListOf<InstallRecord>()
+        val host = object : InstallHost {
+            override fun show(flow: Flow?) {}
+            override suspend fun kept(sha256: String) = cache[sha256]
+            override suspend fun keep(pkg: FirmwarePackage) { cache[pkg.sha256] = pkg.raw }
+            override suspend fun stock(): ByteArray = error("No V15 fallback for a patch")
+            override fun installed(r: InstallRecord) { history += r }
+        }
+        fun installer() = Installer(backgroundScope, unit, journal, host, { catalog }, { null }, { 2L })
+        suspend fun Installer.finish() = withTimeout(120_000L) { while (busy) delay(50); flow }
+        val first = installer()
+        first.prepareScreen(offer) { error("Cancelling must not download anything") }
+        val prompt = assertIs<Flow.ScreenPrompt>(first.finish())
+        assertTrue(prompt.target.live && !prompt.canToggleLive)
+        assertTrue(prompt.problems.any { it.code == "screen-patch" && patch.version in it.message })
+        first.dismiss()
+        first.confirm()
+        assertNull(journal.pending())
+        assertEquals(0, unit.upgradeCount)
+        first.prepareScreen(offer) { pkg.raw }
+        assertIs<Flow.ScreenPrompt>(first.finish())
+        unit.refusesDirect = true
+        first.confirm()
+        val failure = assertIs<UpdateResult.Failed>(assertIs<Flow.Finished>(first.finish()).result)
+        assertFalse(failure.resumable)
+        assertNull(journal.pending())
+        assertTrue(history.isEmpty())
+        first.dismiss()
+        unit.refusesDirect = false
+        first.prepare(Target(e.name, e.id, e.version, e.chip, true)) { pkg.raw }
+        assertTrue(assertIs<Flow.Confirm>(first.finish()).canToggleLive)
+        first.toggleLiveScreen()
+        unit.stallStep2After = 2
+        first.confirm()
+        val cut = assertIs<UpdateResult.Failed>(assertIs<Flow.Finished>(first.finish()).result)
+        assertTrue(cut.resumable)
+        assertEquals(patch.result, journal.pending()?.sha256)
+        assertTrue(history.isEmpty())
+        unit.stallStep2After = null
+        unit.start(inLoader = true)
+        val restarted = installer()
+        val savedPatch = cache.getValue(patch.result)
+        cache[patch.result] = pkg.raw
+        restarted.resume()
+        assertIs<Flow.Error>(restarted.finish())
+        cache[patch.result] = savedPatch
+        restarted.resume()
+        val resume = assertIs<Flow.Confirm>(restarted.finish())
+        assertTrue(resume.target.live && !resume.canToggleLive)
+        assertEquals(patch.result, resume.pkg.sha256)
+        restarted.confirm()
+        assertEquals(UpdateResult.Success(short.text, true), assertIs<Flow.Finished>(restarted.finish()).result)
+        assertEquals(0, unit.rejectedAnswers)
+        assertEquals(1, unit.committedCount)
+        assertEquals(patch.result, history.single().sha256)
+        assertEquals(patch.original, history.single().releaseSha)
+        assertNull(journal.pending())
+    }
+
     /** Against the hub's real list, when FM1_TEST_CATALOG names a copy of it. */
     @Test fun realCatalog() {
         val path = System.getenv("FM1_TEST_CATALOG").orEmpty(); if (path.isEmpty()) return

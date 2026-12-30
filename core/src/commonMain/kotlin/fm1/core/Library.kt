@@ -94,5 +94,5 @@ data class FirmwareUpdate(val entry: CatalogEntry, val from: String?)
 /** Newer packages for what is on the unit, favourites and wishes, as far as this library has installed them before. */
 fun Library.updates(c: Catalog): List<FirmwareUpdate> = c.fm1.mapNotNull { e ->
     val last = lastInstall(e.id)?.takeIf { it.sha256.isNotEmpty() } ?: return@mapNotNull null
-    if (e.sha256 != null && e.sha256 != last.sha256 && (mark(e.id).fav || current?.entryId == e.id)) FirmwareUpdate(e, last.version) else null
+    if (e.sha256 != null && e.sha256 != last.releaseSha && (mark(e.id).fav || current?.entryId == e.id)) FirmwareUpdate(e, last.version) else null
 }

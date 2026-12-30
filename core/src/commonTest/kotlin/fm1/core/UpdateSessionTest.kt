@@ -172,6 +172,31 @@ class UpdateSessionTest {
         assertFalse(Identities.matches("FM-1", "FM-1_910"))
         assertFalse(Identities.matches("FM-1_9", "FM-1_910"))
     }
+
+    @Test fun leavesACodeLikeFm1Opens() = runTest {
+        val stock = makePackage("FM-1_015")
+        for (code in listOf("FM-1_860", "FM-1_8000500")) {
+            val dev = MockFm1(backgroundScope, stock, code).also { it.start() }
+            assertEquals(UpdateResult.Success("FM-1_015", true), UpdateSession(dev, stock, timing = fast).run(), code)
+        }
+    }
+
+    @Test fun neverWritesOverFm1Open() = runTest {
+        val stock = makePackage("FM-1_015")
+        val dev = MockFm1(backgroundScope, stock, "FM-1_8000014").also { it.open = true; it.start() }
+        assertEquals(listOf("fm1-open"), assertIs<UpdateResult.Refused>(UpdateSession(dev, stock, timing = fast).run()).problems.filter { it.severity == Severity.BLOCK }.map { it.code })
+        assertEquals(0, dev.upgradeCount)
+        assertEquals(Probe.Running(Identity("FM-1_8000014"), open = true), probeDevice(dev))
+    }
+
+    /** An update of FM1 Open that was cut off leaves it waiting under a name of its own. V15 finishes that too. */
+    @Test fun finishesFm1OpensOwnUpdateMode() = runTest {
+        val stock = makePackage("FM-1_015")
+        val dev = MockFm1(backgroundScope, stock).also { it.loaderIdentity = "ota-FM1C_0000000000000000"; it.start(inLoader = true) }
+        advanceTimeBy(100)
+        assertEquals(Probe.InUpdateMode("ota-FM1C_0000000000000000"), probeDevice(dev))
+        assertEquals(UpdateResult.Success("FM-1_015", true), UpdateSession(dev, stock, timing = fast).run())
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)

@@ -10,7 +10,8 @@ description: Work on FM-1 Crate, the native Android app that browses, previews a
 | Path | What |
 |---|---|
 | `core/` | Pure Kotlin for JVM and JavaScript (`commonMain`), files and HTTP in `jvmMain`. Everything that can be tested without a phone |
-| `core/…/UpdateSession.kt`, `Switcher.kt` | Writing firmware: two steps per write, and custom → V15 → custom |
+| `core/…/UpdateSession.kt`, `Switcher.kt` | Writing firmware: staging and writing, with a verified V15 step when needed |
+| `core/…/Mirror.kt`, `ScreenPatch.kt`, `scripts/live-screen/` | USB screen protocols, supported releases and the optional display sender |
 | `core/…/Preflight.kt` | What blocks an install and what only warns |
 | `core/…/Catalog.kt` | The hub's list, and verified downloads |
 | `core/…/Discover.kt` | Orders, filters, sharing. Add a `Sort` or `Trait` here and it shows up in the app |
@@ -27,8 +28,9 @@ description: Work on FM-1 Crate, the native Android app that browses, previews a
 
 ## Rules that protect someone's synth
 
-- Never write a package whose SHA-256 does not match the list. "Back to official" accepts one pinned hash.
-- Never go from custom to custom directly. Keep the V15 step.
+- Check catalogue downloads against their SHA-256. "Back to official" accepts one pinned hash. Live screen patches require both pinned hashes.
+- A custom firmware with `FELUCCA-LOADER-1` can go on directly. For other custom targets, or if direct staging is refused, go via verified V15.
+  A live screen patch only gets one direct attempt. FM1 Open (`FMC1` reply to `0x31`) needs M-VAVE's Workbench.
 - An install runs in `AppScope`, with a foreground service and a wake lock. Leaving a screen must not stop it.
 - History records only what the unit itself reported after the write.
 - Only one user of the MIDI port at a time. Do not probe while a write runs.
@@ -58,11 +60,22 @@ Only the real FM-1 is recorded, over USB, never a preview. `Recorder.kt` writes 
 not clocks. Leaving My FM-1 or the app, or starting an install, ends the recording. In a debug build on an Android emulator its microphone, which hears
 nothing, stands in for the USB input.
 
-`UsbRecorder.kt` uses a selected audio input. Android first waits for the real route to be that input, and checks it around each read. On the web use an exact device ID.
-`Mirror.kt` implements three pixel protocols: fm1-base's (F0-framed, command 0x50), Big Screen 1 (`F0 7D 46 53`) and Big Screen 2 (`F0 7D 42 53`). It asks in
-that order, 350 ms apart, and stays with the one that answers. Big Screen 1 says nothing while its display stands still: silence is no error there.
-Never send its remote-control messages. `Screens.kt` holds what Discover says about it; the viewer itself does not depend on that. Only request the mirror after checking identity. Use `Installer.inspect` to keep each read-only
-session exclusive and release it on navigation, install or error.
+`UsbRecorder.kt` uses a selected audio input. Android waits for the real route to be that input, and checks it around each read. On web and desktop,
+auto-select only a single matching audio device, otherwise let the player choose. Record with an exact device ID.
+
+## Live screen
+
+`Mirror.kt` reads fm1-base (command `0x50`), Big Screen 1 (`F0 7D 46 53`), Big Screen 2 (`F0 7D 42 53`) and Crate's sender
+(`F0 7D 4C 57`, requested with `F0 7D 4C 56 01 F7`). Big Screen 1 and Crate's sender can be silent between redraws.
+Never send remote-control messages. Check identity and use `Installer.inspect` to keep the MIDI port exclusive. Release it before opening a prompt.
+
+- Only a silent viewer with a distinct product code may suggest a patch. Recheck the port, the product (including the full `0x11 [1]` reply
+  for shortened codes) and the catalogue release before writing. Never guess from installation history or interrupt recording for a prompt.
+- The FM-1 reports a product code. Crate patches a checked copy of the named release locally. `ScreenPatchData.kt` holds the sender and small
+  changes for exact releases. A new version needs its own tests: identity, screen pixels, stopping, MIDI, audio and staging in both directions.
+  Rebuild the sender with `bash scripts/live-screen/build.sh live.bin`. Pass only emulator-tested pairs to `scripts/live-screen/generate.py`.
+- Keep the original, boot area, product markers and loader intact. Record the patched hash, compare updates by `releaseSha`, and resume
+  using the same cached bytes. Direct switching and live screen patches still need a hardware test.
 
 ## Preview
 
@@ -73,7 +86,7 @@ The audio thread owns the emulated machine and paces it. Input and the picture h
 
 ```sh
 ./gradlew :core:jvmTest :core:jsNodeTest
-FM1_TEST_CATALOG=/path/to/catalog.json ./gradlew :core:jvmTest   # also against the real list
+FM1_TEST_CATALOG=/path/to/catalog.json FM1_TEST_PACKAGES=/path/to/originals ./gradlew :core:jvmTest --rerun   # SHA256.fwsc files
 ./gradlew :app:assembleDebug                                  # then try it on an emulator
 ```
 
@@ -99,7 +112,8 @@ Its key is in `~/.config/fm1-crate/fdroid` and is another one than the APK's. Ne
 - Test an install with a port of your own that answers like an FM-1. Playwright's `grantPermissions` for MIDI makes Chromium close the page: allow it in the profile.
 - `python3 scripts/usb-smoke.py --chrome /path/to/chrome` checks simulated MIDI, the mirror and WAV capture offline. Add `--stock /path/to/FM-1_015.fwsc`
   for the two-write path, `--preview /path/to/firmware.fwsc` to run a muted preview and `--mirror /path/to/session` to compare with `stream.syx`
-  and `screen.bin` from the fm1-base mirror test or a recording of a Big Screen firmware, and `--shots /path/to/folder` for pictures of the live screen.
+  and `screen.bin` from an emulator session. Add `--kmen original.fwsc tested.fwsc` for the viewer prompt, consent, changed device, recording,
+  cached package and automatic reopening tests. `--shots /path/to/folder` captures the UI.
 - `node --test scripts/tap-test.mjs` checks sample continuity in the web and desktop audio worklet.
 - A page cannot reach GitHub's downloads or the hub's accounts, so it uses the hub's copies and has no sign-in.
 

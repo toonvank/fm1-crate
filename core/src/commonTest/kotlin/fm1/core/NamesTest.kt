@@ -7,6 +7,16 @@ import kotlin.test.*
 /** Firmwares that give the FM-1 a USB name of their own, seen from a browser: a name and no USB ids. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class NamesTest {
+    @Test fun findsTheSoundOfTheFm1() {
+        // As a Lenovo with KMEN on the FM-1 listed them.
+        val linux = listOf("Raptor Lake-P/U/H cAVS Digital Microphone", "UGREEN camera 2K Analog Stereo", "pid.codes Test PID Analog Stereo")
+        assertEquals(listOf(linux[2]), linux.filter { soundsLikeFm1(it, "KMEN FM-1 MIDI 1") })
+        assertTrue(soundsLikeFm1("KMEN FM-1 Analog Stereo", null)); assertTrue(soundsLikeFm1("Digital Audio Interface (OM-1)", "OM-1"))
+        assertTrue(soundsLikeFm1("Line (Night Bus)", "MIDIIN2 (Night Bus)")); assertTrue(soundsLikeFm1("Night Bus (1209:0001)", null)); assertTrue(soundsLikeFm1("USB Audio (4c4a:c755)", null))
+        for (other in listOf("Microphone (Realtek Audio)", "HD Pro Webcam C920 (046d:082d)", "Default", "")) assertFalse(soundsLikeFm1(other, "KMEN FM-1"), other)
+        assertFalse(soundsLikeFm1("Microphone 1", "1")); assertFalse(soundsLikeFm1("Microphone", ""))
+    }
+
     private val fast = Timing(identityMs = 500, afterUpgradeMs = 100, receiveMs = 3000, keepOpenMs = 200, deviceAppearMs = 20_000, returnMs = 20_000, retryDelayMs = 50)
     private val synth = makePackage("FM-1_910")
 

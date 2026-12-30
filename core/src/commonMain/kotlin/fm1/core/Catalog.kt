@@ -31,6 +31,8 @@ data class CatalogEntry(
     val images: List<String> = emptyList(),
     /** It sends its screen over USB as it is. If not, [bigScreen] is the version of which a Big Screen build exists. See Screens.kt. */
     val sendsScreen: Boolean = false, val bigScreen: String? = null,
+    /** The list of screens was there, and says that this one does not send its own. */
+    val screenSilent: Boolean = false,
 ) {
     /** The hub asks apps to download packages from their makers' releases, never from the hub. */
     val packageSource: PackageSource? get() = when {

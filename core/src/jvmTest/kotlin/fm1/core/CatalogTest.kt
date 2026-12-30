@@ -48,6 +48,11 @@ class CatalogTest {
         assertEquals("https://aikellogg.com/#/make-big-screen?fw=a%20b", few.withScreens(list).entries[1].bigScreenPage)
         for (broken in listOf(null, "", "[]", "<html>", """{"firmwares":{}}""")) assertEquals(listOf("sends", "-", "-", "-", "-", "-"), few.withScreens(broken).told())
         val shown = few.withScreens(list).entries
+        // What My FM-1 says before anyone presses the button: only what the list really knows.
+        val hints = shown.map { screenHint(it) }
+        assertEquals(listOf(true, false, true, false, false, true), hints.map { it == null })
+        assertTrue("Big Screen version does" in hints[1]!!); assertTrue("no Big Screen version" in hints[4]!!)
+        assertTrue(few.withScreens(null).entries.all { screenHint(it) == null })
         assertEquals(listOf("dinghy", "has"), Filter(traits = setOf(Trait.LIVE_SCREEN)).apply(shown, Library(), "").map { it.id })
         assertEquals(listOf("a b", "older"), Filter(traits = setOf(Trait.BIG_SCREEN)).apply(shown, Library(), "").map { it.id })
 

@@ -24,9 +24,12 @@ import kotlinx.coroutines.CancellationException
 
 @Composable
 fun UsbScreen(vm: CrateViewModel, id: Identity) = key(id) {
-    var watching by remember { mutableStateOf(false) }
+    var watching by remember { mutableStateOf(vm.startWatching(id)) }
     var error by remember { mutableStateOf<String?>(null) }
-    val build = vm.entry(vm.onUnit?.entryId)?.takeIf { it.bigScreen != null }
+    val current = vm.onUnit
+    val entry = vm.entry(current?.entryId)
+    val expect = screenHint(entry, current)
+    val build = entry?.takeIf { it.bigScreen != null && current?.hasScreenPatch != true }
     val c = LocalContext.current; val view = LocalView.current
     LifecycleResumeEffect(id) { onPauseOrDispose { watching = false } }
     Panel {
@@ -46,22 +49,29 @@ fun UsbScreen(vm: CrateViewModel, id: Identity) = key(id) {
             LaunchedEffect(id) {
                 try {
                     vm.installer.inspect { transport ->
-                        mirrorScreen(transport, id) { pixels ->
+                        mirrorScreen(transport, id, current?.hasScreenPatch == true) { pixels ->
                             bitmap.setPixels(pixels, 0, LCD_SIDE, 0, 0, LCD_SIDE, LCD_SIDE)
                             frame++
                         }
                     }
                 } catch (e: CancellationException) { throw e }
-                catch (e: Exception) { error = e.message ?: "Screen sharing stopped."; watching = false }
+                catch (e: NoScreenData) {
+                    watching = false
+                    error = e.hint(vm.onUnit)
+                    e.offer(vm.catalog, vm.probe, vm.onUnit)?.let {
+                        if (vm.recorder != null || vm.savingRecording) error = "Finish your recording, then try again to add the live screen patch."
+                        else vm.offerScreen(it)
+                    }
+                } catch (e: Exception) { error = e.message ?: "Screen sharing stopped."; watching = false }
             }
-            if (frame == 0) Text("Asking the FM-1 for its screen…")
+            if (frame == 0) Text(if (current?.hasScreenPatch == true) "Waiting for a redraw. Turn a knob or change pages on the FM-1." else "Asking the FM-1 for its screen…")
             Canvas(Modifier.widthIn(max = 480.dp).then(if (lying()) Modifier.height(300.dp) else Modifier.fillMaxWidth()).aspectRatio(1f, lying()).semantics { contentDescription = "Live FM-1 display" }) {
                 if (frame > 0) drawImage(image, IntOffset.Zero, IntSize(LCD_SIDE, LCD_SIDE),
                     dstSize = IntSize(size.width.toInt(), size.height.toInt()), filterQuality = FilterQuality.None)
             }
         } else {
-            Text(error ?: "See your FM-1's display here. Many custom firmwares send it, but not all.", style = MaterialTheme.typography.bodyMedium)
-            if (error != null && build != null) TextButton({ c.web(build.bigScreenPage) }) { Text("Big Screen version of ${build.name}") }
+            Text(error ?: expect ?: "See your FM-1's display here. Many custom firmwares send it, but not all.", style = MaterialTheme.typography.bodyMedium)
+            if (build != null) TextButton({ c.web(build.bigScreenPage) }) { Text("Big Screen version of ${build.name}") }
         }
     }
 }

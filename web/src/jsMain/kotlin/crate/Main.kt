@@ -42,14 +42,22 @@ private fun App() {
 private fun InstallDialog(f: Flow) {
     val c = Crate; val e = c.entry(f.target?.entryId)
     Dialog({ c.closeInstall() }, "install") {
-        Cover(e, f.target?.title ?: "FM-1", "mid")
-        H1 { Text(f.target?.title ?: "FM-1") }
+        Cover(e, f.target?.title ?: "FM-1", if (f is Flow.Prompt && f.patch != null) "compact" else "mid")
+        H1 { Text(if (f is Flow.Prompt && f.target.live && f.patch != null) "Patch ${f.target.title} for live screen?" else f.target?.title ?: "FM-1") }
         when (f) {
             is Flow.Preparing -> { P { Text(f.text) }; Bar(f.frac); Btn("Cancel") { c.closeInstall() } }
-            is Flow.Confirm -> {
+            is Flow.Prompt -> {
                 val blocked = Preflight.blocked(f.problems)
                 for (p in f.problems.filter { !blocked || it.severity == Severity.BLOCK }.sortedBy { it.severity }) Note(p)
-                if (blocked) Btn("Close", kind = "main wide") { c.closeInstall() } else { Btn(f.action, "usb", "main wide large") { c.confirmInstall() }; Btn("Not now") { c.closeInstall() } }
+                if (blocked) Btn("Close", kind = "main wide") { c.closeInstall() } else {
+                    if (f.canToggleLive) Btn(if (f.target.live) "Use original firmware" else "Add live screen", "tv") { c.installer.toggleLiveScreen() }
+                    Btn(f.action, "usb", "main wide large") { c.confirmInstall() }
+                    Btn("Not now") { c.closeInstall() }
+                    // A viewer can open this dialog while someone is playing. Default to the safe choice.
+                    if (f is Flow.ScreenPrompt) LaunchedEffect(f) {
+                        (document.querySelector("dialog.install .btn:last-child") as? HTMLElement)?.focus()
+                    }
+                }
             }
             is Flow.Running -> {
                 if (f.hops > 1) P({ classes("by") }) { Text("Step ${f.hop} of ${f.hops}: ${if (f.hop == 1) "official V15 first, to switch safely" else f.target.title}") }
@@ -69,6 +77,11 @@ private fun Finished(f: Flow.Finished, e: CatalogEntry?) {
     val c = Crate
     when (val r = f.result) {
         is UpdateResult.Success -> {
+            if (r.verified && f.target.live) {
+                P { Text("Restarted. Opening the live screen…") }
+                LaunchedEffect(f) { c.showPatched(f) }
+                return
+            }
             H2 { Text(if (r.verified) "It's on your FM-1. Have fun!" else "Could not verify the install. The FM-1 reports ${r.identity} instead of ${f.pkg.product}.") }
             if (e != null && r.verified) { P { Text("Rate it now or later:") }; Stars(c.lib.mark(e.id).rating) { c.rate(e.id, it) }; Div({ classes("row") }) { Btn("Favourite", "heart", fill = c.lib.mark(e.id).fav) { c.toggleFav(e.id) }; Link(e.cheat, "Cheat sheet", "btn") } }
             Btn("Done", kind = "main wide") { c.closeInstall() }
@@ -76,7 +89,7 @@ private fun Finished(f: Flow.Finished, e: CatalogEntry?) {
         }
         is UpdateResult.Failed -> {
             Panel("bad") { H3 { Text(if (f.onStock) "Your FM-1 is on the official V15" else if (r.resumable) "Not finished yet" else "Not installed") }; P { Text(r.message) }; Ul { for (l in Recovery.forFailure(r)) Li { Text(l) } } }
-            Btn(if (r.resumable) "Resume" else "Try again", kind = "main wide") { c.retryInstall() }
+            if (!f.target.live || r.resumable) Btn(if (r.resumable) "Resume" else "Try again", kind = "main wide") { c.retryInstall() }
             Div({ classes("row") }) { Btn("Close") { c.closeInstall() }; Link("$HUB_URL/tools/rescue/", "Rescue guide", "btn") }
             Pre { Text(f.log.takeLast(12).joinToString("\n")) }
         }

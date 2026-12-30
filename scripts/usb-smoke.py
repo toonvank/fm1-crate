@@ -2,17 +2,21 @@
 """Offline browser test after :web:jsBrowserDistribution. Requires Python Playwright.
 
 Optional: --mirror DIR with stream.syx and screen.bin, from fm1-base's mirror_test --out DIR or recorded from a firmware with
-Big Screen 1 or 2 (may be given more than once), --stock FILE for the two-write path.
+Big Screen 1 or 2 (may be given more than once), --stock FILE for the two-write path,
+--kmen ORIGINAL TESTED for the live screen prompt and both transfers of the tested package.
 Uses a fake microphone and a simulated MIDI port. No physical devices or network required.
 """
 import argparse
 import base64
 from functools import partial
+import hashlib
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import io
+import json
 from pathlib import Path
 import struct
 from threading import Thread
+import time
 import wave
 
 from playwright.sync_api import sync_playwright
@@ -45,7 +49,7 @@ CanvasRenderingContext2D.prototype.putImageData = function(d, ...at) {
     if (this.canvas.closest('.mirror')) window.drawn = d.data.slice();
     return put.call(this, d, ...at);
 };
-window.stats = {other:0, off:0, writes:[], errors:[], checks:0, upgrades:0, asked:{66:0, 70:0}};
+window.stats = {other:0, off:0, writes:[], errors:[], checks:0, upgrades:0, open:[], asked:{66:0, 70:0, 76:0}};
 const stats = window.stats;
 const port = (id,name) => ({id,name,state:"connected",async open(){return this},async close(){return this}});
 const other = port("b","Keyboard Update");
@@ -65,16 +69,27 @@ function play() {
         if (x === 247) {receive(Uint8Array.from(part)); part=[]}
     }
 }
+// The add-on is asked ten times a second and sends what the firmware paints meanwhile: 400 messages each time, once through, then the display stands still.
+let parts = [], partsOf = null;
+function paint() {
+    if (partsOf !== window.display) {
+        partsOf = window.display; parts = []; let part = [];
+        for (const x of bytes(partsOf)) { part.push(x); if (x === 247) { parts.push(Uint8Array.from(part)); part = []; } }
+    }
+    for (const m of parts.splice(0, 400)) receive(m);
+}
 const speaks = () => {const b = bytes(window.display); return b[1] === 125 ? b[2] : 0};
 function answer(data) {
     if (data[1] === 125) {
         stats.asked[data[2]]++;
+        if (data[2] === 76) { if (atob(window.display.slice(0, 8)).charCodeAt(2) === 76) paint(); return; }
         const all = data.at(-2) === 1;
         if (data[2] === speaks() && (all || data[2] === 66)) all ? play() : receive(Uint8Array.from([240,125,66,83,1,2,112,1,112,1,0,247]));
         return;
     }
     if (data[1] === 34 && data[2] === 36 && data.length === 6) {
         stats.upgrades++;
+        if (window.refuses) { window.refuses = false; return; }
         const file = window.files[stats.writes.length];
         image = bytes(file).filter((_,i) => i >= 960 || i%48 !== 47); addr=0;
         ask(); return;
@@ -82,7 +97,11 @@ function answer(data) {
     const m = bits(data.slice(1,-1),7,8), b = m.slice(6,-1);
     if (m[2] === 17) {
         stats.checks++;
-        receive(frame(17,[...new TextEncoder().encode(identity),0]));
+        const reply = b[0] === 1 && identity === "FM-1_236" ? window.longCode : identity;
+        receive(frame(17,[...new TextEncoder().encode(reply),0]));
+    } else if (m[2] === 49) {
+        stats.open.push(identity);
+        if (window.fm1Open) receive(frame(49,[70,77,67,49,1,7,0,1,0,2,0,0,16,0,...Array(33).fill(0)]));
     } else if (m[2] === 80 && b[0] === 2) {
         if (!speaks()) play();
     } else if (m[2] === 80 && b[0] === 0) stats.off++;
@@ -92,8 +111,11 @@ function answer(data) {
             addr += b.length-8; ask();
         } else {
             if (String.fromCharCode(...b.slice(8)) !== "success\0") stats.errors.push("missing success");
-            const next = loader ? (stats.writes.length === 0 ? "FM-1_015" : "FM-1_910") : "ota-FM-1_015";
-            if (loader) stats.writes.push(next);
+            const next = loader ? (window.becomes ?? ["FM-1_015", "FM-1_910"])[stats.writes.length] : "ota-FM-1_015";
+            if (loader) {
+                stats.writes.push(next);
+                if (window.afterPatch) { partsOf = null; window.drawn = null; window.display = window.afterPatch; }
+            }
             loader = !loader;
             setTimeout(() => attach(loader ? "Felucca Update" : next === "FM-1_015" ? "FM1" : "Renamed Synth",next),20);
         }
@@ -127,14 +149,30 @@ def main(args):
     server = ThreadingHTTPServer(("127.0.0.1", 0), partial(Files, directory=str(WEB)))
     Thread(target=server.serve_forever, daemon=True).start()
     origin = f"http://127.0.0.1:{server.server_port}"
+    catalog = json.loads((ROOT / "core/src/jvmTest/resources/catalog-sample.json").read_text())
+    downloads = []
+    if args.kmen:
+        original, tested = [p.read_bytes() for p in args.kmen]
+        sha = "69cb5eb5ea1325f9f7e84b7d43abd13d8fac598d19248c701d3459921882e93a"
+        result = "4c9ff23f2551354cb9c6032882e33a640b3eb0f150fe2dfd1dc9d78eff636d20"
+        assert hashlib.sha256(original).hexdigest() == sha and hashlib.sha256(tested).hexdigest() == result
+        catalog["firmwares"].append(dict(id="kmen", name="KMEN", product="FM-1_236900", devices=["m-vave-fm-1"],
+            author="spiralshawty", kind="groove", color="#ACFF00", fmhub={"data": {"image": "docs/card.png"}},
+            version="1.0-1.13", chip="new", pkg="fw/kmen.fwsc", size=len(original), sha256=sha, repo="oliverstej-ux/kmen-fm1", asset="942276279"))
 
     def serve(route):
         url = route.request.url
         if url.startswith(origin + "/"):
             return route.continue_()
         if url.endswith("/catalog.json"):
-            return route.fulfill(path=ROOT / "core/src/jvmTest/resources/catalog-sample.json",
-                                 headers={"Access-Control-Allow-Origin": "*"})
+            return route.fulfill(json=catalog, headers={"Access-Control-Allow-Origin": "*"})
+        if args.kmen and url.endswith("/fw/kmen.fwsc"):
+            downloads.append(url)
+            # First attempt: damaged download. Later attempts must reuse the checked original.
+            body = original if len(downloads) > 1 else original[:-1] + bytes([original[-1] ^ 1])
+            return route.fulfill(body=body, headers={"Access-Control-Allow-Origin": "*"})
+        if args.kmen_card and url.endswith("/kmen-fm1/HEAD/docs/card.png"):
+            return route.fulfill(path=args.kmen_card)
         if args.stock and url.endswith("/FM-1_015.fwsc"):
             return route.fulfill(path=args.stock, headers={"Access-Control-Allow-Origin": "*"})
         route.abort()
@@ -142,7 +180,7 @@ def main(args):
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=args.chrome, args=[
             "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"])
-        page = browser.new_page()
+        page = browser.new_page(color_scheme="dark")
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.route("**/*", serve)
@@ -171,19 +209,22 @@ def main(args):
             tile = bytes([240, 125, 66, 83, 2, 0, 0, 0, 0, 112, 1, 112, 1, 0x73, 112, 0] + [0x6f, 127] * 28 + [247, 240, 125, 66, 83, 3, 247])
             shows = [("fm1-base", base64.b64decode(painted), red), ("Big Screen 1", b"".join(map(row, range(240))), red), ("Big Screen 2", tile, red)]
             shows += [(d.name, (d / "stream.syx").read_bytes(), (d / "screen.bin").read_bytes()) for d in args.mirror]
-            for name, stream, expected in shows:
-                page.evaluate("s => { window.display = s; window.drawn = null; stats.off = 0; stats.asked = {66:0, 70:0} }", base64.b64encode(stream).decode())
-                button("Show live screen").click()
-                wait("Live from the FM-1")
+            def check_pixels(expected):
+                assert len(expected) == 240 * 240 * 2
                 rgb = bytearray()
                 for v, in struct.iter_unpack(">H", expected):
                     rgb.extend([(v >> 11) * 255 // 31, ((v >> 5) & 63) * 255 // 63, (v & 31) * 255 // 31, 255])
                 page.wait_for_function("""s => {
                     const actual = window.drawn;
                     const wanted = atob(s);
-                    return actual && actual.every((x,i) => x === wanted.charCodeAt(i));
+                    return actual && actual.length === wanted.length && actual.every((x,i) => x === wanted.charCodeAt(i));
                 }""", arg=base64.b64encode(rgb).decode(), timeout=12000)
-                speaks = {70: 1, 66: 2}.get(stream[2]) if stream[1] == 125 else None
+            for name, stream, expected in shows:
+                page.evaluate("s => { window.display = s; window.drawn = null; stats.off = 0; stats.asked = {66:0, 70:0, 76:0} }", base64.b64encode(stream).decode())
+                button("Show live screen").click()
+                wait("Live from the FM-1")
+                check_pixels(expected)
+                speaks = {70: 1, 66: 2, 76: 3}.get(stream[2]) if stream[1] == 125 else None
                 if speaks:
                     n = page.evaluate("k => stats.asked[k]", stream[2])
                     page.wait_for_function("([k, n]) => stats.asked[k] >= n + 2", arg=[stream[2], n])
@@ -212,10 +253,20 @@ def main(args):
             assert page.evaluate("stats.upgrades") == 0
             print("No mirror support: timed out and released the port", flush=True)
 
-            button("Choose audio input").click()
-            page.locator(".panel .chip").first.click()
-            page.locator(".panel button.rec").click()
+            page.evaluate("""() => {
+                const media = navigator.mediaDevices, real = media.enumerateDevices.bind(media);
+                media.enumerateDevices = async () => {
+                    const all = (await real()).filter(d => d.kind === 'audioinput'), fm1 = all.find(d => d.deviceId && d.deviceId !== 'default');
+                    return all.map(d => ({kind: d.kind, deviceId: d.deviceId, label: window.sound && d === fm1 ? window.sound : d.label}));
+                };
+            }""")
+            button("Record").click()
+            page.get_by_text("None of these goes by the name of your FM-1", exact=False).wait_for()
+            assert page.locator(".panel .chip").count() > 0 and page.get_by_text("Stop 0:", exact=False).count() == 0
+            page.evaluate("window.sound = 'pid.codes Test PID Analog Stereo'")
+            button("Record").click()
             page.get_by_text("Stop 0:02", exact=True).click()
+            assert page.locator(".panel .chip").count() == 0
             with page.expect_download() as save:
                 button("Save sound (WAV)").click()
             with wave.open(io.BytesIO(save.value.path().read_bytes())) as wav:
@@ -243,6 +294,121 @@ def main(args):
                 assert page.evaluate("stats.writes") == ["FM-1_015", "FM-1_910"]
                 assert page.evaluate("stats.upgrades") == 4
                 print("V15 and target: both transfers verified, renamed return recognized", flush=True)
+                def choose():
+                    with page.expect_file_chooser() as pick:
+                        page.get_by_text("Install a .fwsc file", exact=True).click()
+                    pick.value.set_files({"name": "synth.fwsc", "mimeType": "application/octet-stream", "buffer": bytes(target)})
+                assert page.evaluate("stats.open") == []
+                page.evaluate("() => { window.fm1Open = true; stats.writes = []; attach('FM-1', 'FM-1_8000014'); }")
+                wait("USB · FM-1_8000014")
+                choose()
+                page.get_by_text("open.m-vave.com/fm1-workbench", exact=False).wait_for()
+                if args.shots:
+                    page.screenshot(path=args.shots / "fm1-open.png")
+                assert button("Install both steps").count() == 0 and button("Install").count() == 0
+                button("Close").click()
+                page.evaluate("() => { window.fm1Open = false; attach('FM-1', 'FM-1_8000500'); }")
+                wait("USB · FM-1_8000500")
+                choose()
+                button("Install both steps").click()
+                button("Done").wait_for(timeout=45000)
+                button("Done").click()
+                assert page.evaluate("stats.writes") == ["FM-1_015", "FM-1_910"] and page.evaluate("stats.upgrades") == 8
+                assert set(page.evaluate("stats.open")) == {"FM-1_8000014", "FM-1_8000500"}
+                target[2000:2016] = b"FELUCCA-LOADER-1"
+                encoded = [base64.b64encode(f).decode() for f in (args.stock.read_bytes(), target)]
+                for refuses, files, becomes in ((False, encoded[1:], ["FM-1_910"]), (True, encoded, ["FM-1_015", "FM-1_910"])):
+                    page.evaluate("([r, f, b]) => { window.refuses = r; window.files = f; window.becomes = b; stats.writes = []; attach('FM-1', 'FM-1_180'); }", [refuses, files, becomes])
+                    wait("USB · FM-1_180")
+                    choose()
+                    button("Install on my FM-1").click()
+                    button("Done").wait_for(timeout=60000)
+                    button("Done").click()
+                    assert page.evaluate("stats.writes") == becomes
+                print("Felucca's loader: one write straight over another firmware; when that is refused, by way of V15", flush=True)
+                print("FM1 Open: sent to M-VAVE's page, nothing written. Another firmware with such a code: switched by way of V15", flush=True)
+            if args.kmen:
+                # Exercise the viewer even if the package was installed outside Crate.
+                stream, screen = next(((data, pixels) for _, data, pixels in shows if data.startswith(b"\xf0\x7dLW")),
+                                      (bytes.fromhex("f07d4c570000600100002c00f7 f07d4c57000000020000000178f7"), None))
+                page.evaluate("""([file, pixels]) => {
+                    window.files = [file]; window.becomes = ["FM-1_236"]; stats.writes = []; stats.upgrades = 0;
+                    window.display = ""; window.afterPatch = pixels; window.longCode = "FM-1_236900";
+                    attach("KMEN FM-1", "FM-1_236");
+                }""", [base64.b64encode(x).decode() for x in (tested, stream)])
+                wait("USB · FM-1_236")
+                patch = button("Patch & show live screen")
+                # The same product code can also be running a build that already streams.
+                page.evaluate("s => window.display = s", painted)
+                button("Show live screen").click()
+                wait("Live from the FM-1")
+                button("Stop mirroring").click()
+                page.evaluate("window.display = ''")
+                button("Record").click()
+                page.locator(".rec.live").wait_for()
+                button("Show live screen").click()
+                page.get_by_text("Finish your recording", exact=False).wait_for()
+                assert not patch.count() and not downloads
+                page.locator(".rec.live").click()
+                button("Record").wait_for()
+                button("Show live screen").click()
+                wait("Patch KMEN for live screen?")
+                patch.wait_for()
+                page.wait_for_function("() => document.activeElement?.textContent === 'Not now'")
+                if args.shots:
+                    if args.kmen_card:
+                        page.wait_for_function("() => document.querySelector('dialog.install img')?.naturalWidth > 0")
+                    page.locator("dialog.install").screenshot(path=args.shots / "patch.png")
+                button("Not now").click()
+                assert page.evaluate("stats.upgrades") == 0 and not downloads
+                button("Show live screen").click()
+                patch.click()
+                page.get_by_text("Checksum mismatch", exact=False).wait_for()
+                assert page.evaluate("stats.upgrades") == 0
+                button("Close").click()
+                # The on-install choice is optional and reversible, also when the package is cached.
+                page.evaluate("location.hash = '#/fw/kmen'")
+                button("Install").click()
+                button("Add live screen").wait_for()
+                if args.shots:
+                    page.locator("dialog.install").screenshot(path=args.shots / "add-live.png")
+                button("Add live screen").click()
+                patch.wait_for()
+                button("Use original firmware").click()
+                button("Install on my FM-1").wait_for()
+                button("Not now").click()
+                page.evaluate("location.hash = '#/unit'")
+                for change in ("window.longCode = 'FM-1_236901'", "attach('KMEN FM-1','FM-1_236')"):
+                    button("Show live screen").click()
+                    patch.wait_for()
+                    page.evaluate(change)
+                    patch.click()
+                    page.get_by_text("no longer reports", exact=False).wait_for()
+                    assert page.evaluate("stats.upgrades") == 0
+                    page.evaluate("window.longCode = 'FM-1_236900'")
+                    button("Close").click()
+                print("KMEN: corrupt package, cancel, toggle, same prefix and replacement port: no upgrade", flush=True)
+                button("Show live screen").wait_for()
+                start = time.monotonic()
+                button("Show live screen").click()
+                page.wait_for_function("() => document.querySelector('dialog.install .btn.main')?.textContent.includes('Patch')", timeout=4000)
+                print(f"Patch warning shown in {time.monotonic() - start:.2f} s", flush=True)
+                assert len(downloads) == 2 and page.evaluate("stats.upgrades") == 0
+                patch.click()
+                page.get_by_text("Live from the FM-1", exact=True).wait_for(timeout=45000)
+                assert page.evaluate("stats.writes") == ["FM-1_236"] and page.evaluate("stats.upgrades") == 2
+                assert page.evaluate("JSON.parse(localStorage['crate.library']).history.at(-1).sha256") == result
+                assert button("Update").count() == 0 and not page.evaluate("stats.errors")
+                if screen is not None:
+                    check_pixels(screen)
+                    if args.shots:
+                        page.locator(".usb-screen").screenshot(path=args.shots / "after-patch.png")
+                button("Stop mirroring").click()
+                page.evaluate("window.display = ''")
+                button("Show live screen").click()
+                page.locator(".usb-screen").get_by_text("No screen data yet.", exact=False).wait_for()
+                assert not patch.count() and page.evaluate("stats.upgrades") == 2
+                print("KMEN: tested bytes transferred, one write, automatically mirroring, no repeat prompt", flush=True)
             if args.preview:
                 with page.expect_file_chooser() as pick:
                     page.get_by_text("Try a .fwsc file", exact=True).click()
@@ -271,5 +437,7 @@ if __name__ == "__main__":
     parser.add_argument("--mirror", type=Path, action="append", default=[])
     parser.add_argument("--shots", type=Path, help="Folder for pictures of the live screen, also of the whole monitor")
     parser.add_argument("--stock", type=Path)
+    parser.add_argument("--kmen", type=Path, nargs=2, metavar=("ORIGINAL", "TESTED"))
+    parser.add_argument("--kmen-card", type=Path, help="Local copy of KMEN's docs/card.png for screenshots")
     parser.add_argument("--preview", type=Path, help="Local playable .fwsc to run muted")
     main(parser.parse_args())

@@ -7,6 +7,14 @@ package fm1.core
 class FirmwarePackage private constructor(val raw: ByteArray, val logical: ByteArray, val product: String) {
     val model: String get() = product.substringBefore('_')
     val sha256: String get() = sha256Hex(raw)
+    /**
+     * It brings Felucca's update loader, as nearly every open firmware does. That one writes the firmware only and leaves the boot area alone, and the
+     * firmwares of that family take it from each other: the Firmware Hub's installer and fm1-base's switch that way. A package with M-VAVE's loader needs V15 first.
+     */
+    val ownLoader: Boolean by lazy {
+        val mark = "FELUCCA-LOADER-1".encodeToByteArray()
+        (0..logical.size - mark.size).any { i -> logical[i] == mark[0] && mark.indices.all { logical[i + it] == mark[it] } }
+    }
 
     companion object {
         const val BLOCK = 0x30

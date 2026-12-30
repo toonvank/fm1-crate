@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
-/** The firmware to install after the journaled one (a custom-to-custom switch goes through stock first). */
+/** The firmware to install after the journaled one when a switch requires stock V15 first. */
 @Serializable
 data class JournalNext(val sha256: String, val title: String, val chip: String, val entryId: String?, val version: String?, val source: String)
 

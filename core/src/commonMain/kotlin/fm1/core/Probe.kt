@@ -8,7 +8,8 @@ sealed interface Probe {
     /** The unit is waiting in update mode. [identity] is what the loader answered, if anything. */
     data class InUpdateMode(val identity: String? = null, val mboot: MbootInfo? = null) : Probe
     data object Silent : Probe
-    data class Running(val identity: Identity) : Probe
+    /** [open]: M-VAVE's FM1 Open, or a firmware built on it. */
+    data class Running(val identity: Identity, val open: Boolean = false) : Probe
 }
 
 /** USB ids of the stock firmware, M-VAVE's loader and the open "Felucca family" firmwares/loaders. */
@@ -24,7 +25,20 @@ internal fun looksFm1(d: DeviceDesc) =
     d.learned || d.isLoader || KNOWN_NAMES.containsMatchIn(d.name) ||
         (d.vendorId != null && d.productId != null && (d.vendorId to d.productId) in KNOWN_IDS)
 
-internal val Identity.fm1Loader get() = model == "ota-FM-1"
+/** FM1 Open, and what is built on it, names its update mode "ota-FM1C_" and a build number. */
+internal val Identity.fm1Loader get() = model == "ota-FM-1" || model == "ota-FM1C"
+/**
+ * Is [label] the sound input of the connected FM-1, whose MIDI port is called [midi]? Audio and MIDI do not always share a name: Linux calls
+ * the sound of most custom firmwares "pid.codes Test PID", after their USB number, and Chrome puts that number behind the name on Windows and macOS.
+ */
+fun soundsLikeFm1(label: String, midi: String?): Boolean {
+    val own = midi?.trim()?.replace(Regex("""^midi(?:in|out)\d* \((.*)\)$""", RegexOption.IGNORE_CASE), "$1")
+        ?.replace(Regex("""\s+(?:midi\s*)?\d*$""", RegexOption.IGNORE_CASE), "")?.trim().orEmpty()
+    fun hex(n: Int) = n.toString(16).padStart(4, '0')
+    return (own.length >= 3 && label.contains(own, ignoreCase = true)) || KNOWN_NAMES.containsMatchIn(label) || "pid.codes Test PID" in label ||
+        KNOWN_IDS.any { (v, p) -> label.contains("(${hex(v)}:${hex(p)})", ignoreCase = true) }
+}
+
 internal val Identity.fm1Running get() = model == "FM-1" && text.length > 5 && text.all { it.code in 32..126 }
 internal const val MULTIPLE = "More than one FM-1 MIDI port is connected. Leave just the FM-1 you want to use connected, then check again."
 
@@ -53,16 +67,16 @@ internal class Identified(val identity: Identity?, val pending: ArrayDeque<ByteA
  * Ask the unit who it is on an open link. Messages that are not the identity reply (typically a loader's read
  * requests) are kept in [Identified.pending] so the caller can still answer them: nothing is thrown away.
  */
-internal suspend fun identify(link: SysexLink, identityMs: Long): Identified {
+internal suspend fun identify(link: SysexLink, identityMs: Long, full: Boolean = false): Identified {
     val pending = ArrayDeque<ByteArray>()
-    repeat(3) {
-        link.send(Identity.request())
+    repeat(if (full) 2 else 3) {
+        link.send(if (full) Frame(Cmd.IDENTITY, byteArrayOf(1)).encode() else Identity.request())
         var guard = 0
         while (guard++ < 64) {
             val msg = link.receive(identityMs) ?: break
             val f = runCatching { Frame.decode(msg) }.getOrNull()
             if (f != null && f.cmd == Cmd.IDENTITY) {
-                if (f.body.isEmpty()) continue // MIDI through echoed our question
+                if (f.body.isEmpty() || full && f.body.size == 1) continue // MIDI through echoed our question
                 return Identified(Identity.parse(f.body), pending)
             }
             pending.addLast(msg)
@@ -86,6 +100,21 @@ internal suspend fun queryMboot(link: SysexLink, ms: Long): MbootInfo? {
     return null
 }
 
+/** Is this running firmware FM1 Open, or built on it? Those answer "FMC1" and their state; anything else stays quiet. */
+internal suspend fun isOpen(link: SysexLink, id: Identity, ms: Long): Boolean {
+    if (!id.mayBeOpen) return false
+    repeat(2) {
+        link.send(Frame(Cmd.OPEN, ByteArray(0)).encode())
+        var guard = 0
+        while (guard++ < 8) {
+            val msg = link.receive(ms) ?: break
+            val f = runCatching { Frame.decode(msg) }.getOrNull() ?: continue
+            if (f.cmd == Cmd.OPEN && f.body.isNotEmpty()) return f.body.size >= 4 && f.body.copyOf(4).contentEquals("FMC1".encodeToByteArray())
+        }
+    }
+    return false
+}
+
 internal fun isReadRequest(msg: ByteArray): Boolean =
     runCatching { Frame.decode(msg) }.getOrNull()?.let { ReadRequest.from(it) != null } ?: false
 
@@ -94,26 +123,34 @@ internal fun isReadRequest(msg: ByteArray): Boolean =
  * a running firmware answers its own name (even when its USB ids look like a loader's). With no reply, a pending
  * read request or the name / USB-id heuristics in [DeviceDesc.isLoader] decide.
  */
-suspend fun probeDevice(transport: Transport, waitMs: Long = 1500, identityMs: Long = 1500): Probe {
+suspend fun probeDevice(transport: Transport, waitMs: Long = 1500, identityMs: Long = 1500): Probe =
+    probePort(transport, waitMs, identityMs).probe
+
+/** Keep the identity and port from the same open link, even if the device list changes during close. */
+internal data class PortProbe(val probe: Probe, val port: Int? = null, val product: String? = null)
+
+internal suspend fun probePort(transport: Transport, waitMs: Long = 1500, identityMs: Long = 1500, checkScreen: Boolean = false): PortProbe {
     // Hotplug can race the first open. Ask on a fresh pair once if the old one went away.
     repeat(2) {
         val link = transport.open(waitMs, ::looksFm1)
-            ?: return if (transport.present(::looksFm1) != null) Probe.Silent else Probe.NotFound
+            ?: return PortProbe(if (transport.present(::looksFm1) != null) Probe.Silent else Probe.NotFound)
         try {
-            if (severalFm1(transport.list())) return Probe.Multiple
-            return probeLink(link, identityMs)
+            if (severalFm1(transport.list())) return PortProbe(Probe.Multiple)
+            val p = probeLink(link, identityMs)
+            val product = if (checkScreen && p is Probe.Running && !p.open) screenProduct(link, p.identity) else null
+            return PortProbe(p, link.desc?.id, product)
         } catch (_: LinkLost) {
             if (it == 0) delay(250)
         } finally { runCatching { link.close() } }
     }
-    return Probe.NotFound
+    return PortProbe(Probe.NotFound)
 }
 
 private suspend fun probeLink(link: SysexLink, identityMs: Long): Probe {
     val r = identify(link, identityMs)
     val id = r.identity
     if (id == null) return if (r.pending.any(::isReadRequest) || link.desc?.isLoader == true) Probe.InUpdateMode() else Probe.Silent
-    if (id.fm1Running) return Probe.Running(id)
+    if (id.fm1Running) return Probe.Running(id, isOpen(link, id, identityMs))
     if (!id.fm1Loader) return Probe.Silent
     // Only a device that carries m-bootloader's own USB name is asked its extra question.
     val mb = if (link.desc?.looksLikeMbootloader() == true) queryMboot(link, identityMs) else null

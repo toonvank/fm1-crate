@@ -50,6 +50,62 @@ class InstallTest {
         r.installer.confirm(); assertIs<Flow.Error>(r.installer.flow)
     }
 
+    /** A code that starts with FM-1_8 used to stop every install, even the way back to V15. Now it is a custom firmware like any other: V15 goes first. */
+    @Test fun aCodeLikeFm1OpensGoesViaV15() = runTest {
+        for ((code, asked) in listOf("FM-1_860" to 0, "FM-1_8000500" to 2)) {
+            val r = rig(code)
+            r.installer.prepare(target) { synth.raw }
+            until("answered") { !r.installer.busy }
+            // The rig's V15 is not the pinned file, so Crate stops exactly where it fetches V15 for the first write.
+            assertTrue((r.installer.flow as Flow.Error).message.contains("official"), code)
+            assertEquals(asked, r.unit.openQueries, code); assertEquals(0, r.unit.upgradeCount)
+        }
+    }
+
+    @Test fun switchesInOneWriteWhenThePackageAllowsIt() = runTest {
+        val r = rig("FM-1_900"); val direct = makePackage("FM-1_920", ownLoader = true)
+        r.installer.prepare(target) { direct.raw }; until("asked") { r.installer.flow is Flow.Confirm }
+        val ask = r.installer.flow as Flow.Confirm
+        assertNull(ask.stock); assertEquals("Install on my FM-1", ask.action)
+        assertTrue(ask.problems.any { it.code == "leaving" }); assertTrue(ask.problems.none { it.code == "via-stock" })
+        r.installer.confirm(); until("finished") { r.installer.flow is Flow.Finished }
+        assertEquals(UpdateResult.Success("FM-1_920", true), (r.installer.flow as Flow.Finished).result)
+        assertEquals(1, r.unit.upgradeCount); assertEquals(1, r.unit.loaderUpgradeCount); assertEquals(listOf("FM-1_920"), r.host.history.map { it.product })
+    }
+
+    @Test fun aRefusedDirectSwitchGoesByWayOfV15() = runTest {
+        val r = rig("FM-1_180"); r.unit.refusesDirect = true
+        r.installer.prepare(target) { makePackage("FM-1_920", ownLoader = true).raw }; until("asked") { r.installer.flow is Flow.Confirm }
+        assertTrue((r.installer.flow as Flow.Confirm).problems.any { it.code == "direct" })
+        r.installer.confirm(); until("ended") { !r.installer.busy }
+        // Refused with nothing written, then V15 is fetched. The rig's V15 is not the pinned file, so it ends there: the FM-1 is as it was.
+        assertTrue((r.installer.flow as Flow.Error).message.contains("official")); assertEquals(1, r.unit.upgradeCount)
+        assertEquals("FM-1_180", r.unit.identity); assertEquals(0, r.unit.committedCount); assertTrue(r.host.history.isEmpty())
+    }
+
+    @Test fun losingThePortDuringStagingNeverStartsAStockInstall() = runTest {
+        val r = rig("FM-1_180")
+        r.installer.prepare(target) { makePackage("FM-1_920", ownLoader = true).raw }
+        until("asked") { r.installer.flow is Flow.Confirm }
+        r.installer.confirm()
+        until("staging") { r.unit.upgradeCount == 1 }
+        r.unit.current!!.dead = true
+        until("ended") { !r.installer.busy }
+        val failure = assertIs<UpdateResult.Failed>(assertIs<Flow.Finished>(r.installer.flow).result)
+        assertEquals(Phase.STAGING, failure.phase)
+        assertFalse(failure.stagingStalled)
+        assertEquals(0, r.unit.committedCount)
+        assertNull(r.journal())
+    }
+
+    @Test fun fm1OpenIsSentToMVavesOwnPage() = runTest {
+        val r = rig("FM-1_8000014"); r.unit.open = true
+        r.installer.prepare(target) { synth.raw }; until("asked") { r.installer.flow is Flow.Confirm }
+        val stop = (r.installer.flow as Flow.Confirm).problems.single { it.severity == Severity.BLOCK }
+        assertEquals("fm1-open", stop.code); assertTrue("open.m-vave.com/fm1-workbench" in stop.message)
+        r.installer.confirm(); assertEquals(0, r.host.began); assertEquals(0, r.unit.upgradeCount)
+    }
+
     @Test fun changedFirmwareAfterConfirmationBlocksTheWrite() = runTest {
         val r = rig("FM-1_015")
         r.installer.prepare(target) { synth.raw }

@@ -6,6 +6,8 @@ object Cmd {
     const val READ = 0x30
     /** m-bootloader's own query (its MIDI mode and RAM stage only). Never sent to anything else: stock firmware's update service uses this command space. */
     const val MBOOT = 0x12
+    /** "Are you FM1 Open?", as M-VAVE's own workbench asks it. Only read, and only asked of a firmware whose code has FM1 Open's form ([Identity.mayBeOpen]). */
+    const val OPEN = 0x31
 }
 
 object Sysex {
@@ -55,6 +57,8 @@ data class Identity(val text: String) {
     val model: String get() = text.substringBefore('_')
     val isStock: Boolean get() = Regex("""FM-1_01[0-6]""").matches(text)
     val isLoader: Boolean get() = text.startsWith("ota-")
+    /** M-VAVE's FM1 Open says "FM-1_8" and six digits (V14: FM-1_8000014). Other firmwares picked such codes too, so only the answer to [Cmd.OPEN] tells. */
+    val mayBeOpen: Boolean get() = Regex("""FM-1_8\d{6}""").matches(text)
 
     companion object {
         fun parse(body: ByteArray): Identity {

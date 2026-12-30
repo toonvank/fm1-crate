@@ -30,8 +30,10 @@ fun InstallScreen(vm: CrateViewModel, f: Flow) {
     val e = vm.entry(f.target?.entryId)
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).wrapContentWidth().widthIn(max = 600.dp).fillMaxWidth().padding(24.dp), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
-            Cover(e, Modifier.size(if (lying()) 88.dp else 180.dp).clip(RoundedCornerShape(if (lying()) 24.dp else 44.dp)), f.target?.title ?: "FM-1")
-            Text(f.target?.title ?: "FM-1", style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center)
+            val compact = lying() || f is Flow.Prompt && f.patch != null
+            Cover(e, Modifier.size(if (compact) 88.dp else 180.dp).clip(RoundedCornerShape(if (compact) 24.dp else 44.dp)), f.target?.title ?: "FM-1")
+            Text(if (f is Flow.Prompt && f.target.live && f.patch != null) "Patch ${f.target.title} for live screen?" else f.target?.title ?: "FM-1",
+                style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center)
             when (f) {
                 is Flow.Preparing -> {
                     Text(f.text)
@@ -39,7 +41,7 @@ fun InstallScreen(vm: CrateViewModel, f: Flow) {
                     if (frac != null) LinearWavyProgressIndicator({ frac }, Modifier.fillMaxWidth()) else LoadingIndicator()
                     TextButton(ins::dismiss) { Text("Cancel") }
                 }
-                is Flow.Confirm -> Confirm(ins, f)
+                is Flow.Prompt -> Confirm(ins, f)
                 is Flow.Running -> Running(f)
                 is Flow.Finished -> when (val r = f.result) {
                     is UpdateResult.Success -> Success(vm, e, f, r)
@@ -65,13 +67,14 @@ private fun Note(p: Problem) {
 }
 
 @Composable
-private fun Confirm(ins: Installer, f: Flow.Confirm) {
+private fun Confirm(ins: Installer, f: Flow.Prompt) {
     if (Preflight.blocked(f.problems)) {
         for (p in f.problems) if (p.severity == Severity.BLOCK) Note(p)
         Button(ins::dismiss, Modifier.fillMaxWidth().height(56.dp)) { Text("Close") }
         return
     }
     for (p in f.problems.sortedBy { it.severity }) Note(p)
+    if (f.canToggleLive) FilledTonalButton(ins::toggleLiveScreen) { Text(if (f.target.live) "Use original firmware" else "Add live screen") }
     Button(ins::confirm, Modifier.fillMaxWidth().height(64.dp)) { Text(f.action, style = MaterialTheme.typography.titleMedium) }
     TextButton(ins::dismiss) { Text("Not now") }
 }
@@ -88,6 +91,11 @@ private fun Running(f: Flow.Running) {
 
 @Composable
 private fun Success(vm: CrateViewModel, e: CatalogEntry?, f: Flow.Finished, r: UpdateResult.Success) {
+    if (r.verified && f.target.live) {
+        Text("Restarted. Opening the live screen…")
+        LaunchedEffect(f) { vm.showPatched(f) }
+        return
+    }
     val c = LocalContext.current
     Text(if (r.verified) "It's on your FM-1. Have fun!" else "Could not verify the install. The FM-1 reports ${r.identity} instead of ${f.pkg.product}.", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
     if (e != null && r.verified) {
@@ -110,7 +118,7 @@ private fun Failed(ins: Installer, f: Flow.Finished, r: UpdateResult.Failed) {
         Text(r.message)
         for (l in Recovery.forFailure(r)) Text("• $l", style = MaterialTheme.typography.bodyMedium)
     }
-    Button(ins::retry, Modifier.fillMaxWidth().height(56.dp)) { Text(if (r.resumable) "Resume" else "Try again") }
+    if (!f.target.live || r.resumable) Button(ins::retry, Modifier.fillMaxWidth().height(56.dp)) { Text(if (r.resumable) "Resume" else "Try again") }
     Row { TextButton(ins::dismiss) { Text("Close") }; TextButton({ c.web("$HUB_URL/tools/rescue/") }) { Text("Rescue guide") } }
     for (l in f.log.takeLast(12)) Text(l, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

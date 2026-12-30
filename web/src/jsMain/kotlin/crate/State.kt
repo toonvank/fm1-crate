@@ -241,6 +241,19 @@ object Crate {
         start()
     }
     fun install(e: CatalogEntry) = prepare { installer.prepare(Target(e.name, e.id, e.version, e.chip, true)) { fetch(e) } }
+    fun offerScreen(offer: ScreenOffer) = prepare {
+        if (route.page == "unit" && flow == null && !probing) installer.prepareScreen(offer) { fetch(offer.entry) }
+        else if (flow == null) { release?.invoke(); release = null }
+    }
+    private var watchOnce: String? = null
+    fun showPatched(f: Flow.Finished) {
+        if (flow !== f) return
+        watchOnce = (f.result as UpdateResult.Success).identity
+        probe = null
+        open(Route("unit"))
+        closeInstall()
+    }
+    fun startWatching(id: Identity): Boolean = (watchOnce == id.text).also { watchOnce = null }
     fun installStock() = prepare { installer.prepareStock() }
     fun resumeInstall() = prepare { installer.resume() }
     fun retryInstall() = prepare { installer.retry() }
@@ -262,6 +275,8 @@ object Crate {
 
     var probe by mutableStateOf<Probe?>(null); private set
     private var checkedPort: Int? = null
+    /** What the MIDI port of the FM-1 is called. */
+    var midiName: String? = null; private set
     var probing by mutableStateOf(false); private set
     var midiOn by mutableStateOf(false); private set
     /** Connected MIDI devices we do not take for an FM-1. */
@@ -273,7 +288,7 @@ object Crate {
             block(transport)
         } finally { if (flow == null) { release?.invoke(); release = null } }
     }
-    suspend fun mirror(id: Identity, draw: (IntArray) -> Unit) = inspect { mirrorScreen(it, id, draw) }
+    suspend fun mirror(id: Identity, draw: (IntArray) -> Unit) = inspect { mirrorScreen(it, id, onUnit?.hasScreenPatch == true, draw) }
 
     fun check(chosen: DeviceDesc? = null) = act {
         if (probing || flow != null) return@act
@@ -288,7 +303,9 @@ object Crate {
                 val p = probeDevice(it)
                 if (flow != null) return@inspect
                 probe = p
-                checkedPort = if (p is Probe.Running) it.present { d -> d.looksLikeFm1() }?.id else null
+                if ((p as? Probe.Running)?.identity?.text != watchOnce) watchOnce = null
+                val port = if (p is Probe.Running) it.present { d -> d.looksLikeFm1() } else null
+                checkedPort = port?.id; midiName = port?.name
                 if (p is Probe.Running) { edit { l -> l.reconcile(p.identity.text, catalog, now()) }; installer.forgetInterrupted() }
             }
         } finally { probing = false }

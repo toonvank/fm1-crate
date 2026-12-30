@@ -17,7 +17,7 @@ sealed interface UpdateResult {
     /** Refused before any write. */
     data class Refused(val problems: List<Problem>) : UpdateResult
     /** [resumable]: the unit is (or should be) in update mode; run Resume with the same package. */
-    data class Failed(val phase: Phase, val message: String, val resumable: Boolean) : UpdateResult
+    data class Failed(val phase: Phase, val message: String, val resumable: Boolean, val stagingStalled: Boolean = false) : UpdateResult
 }
 
 data class Timing(
@@ -40,6 +40,9 @@ class UpdateSession(
     /** m-bootloader's package: staging is the whole job. The staged installer writes the boot area and restarts the unit; it never acts as a step-2 loader. */
     private val installerOnly: Boolean = false,
     private val expected: Identity? = null,
+    private val expectedPort: Int? = null,
+    private val expectedProduct: String? = null,
+    private val live: Boolean = false,
     private val onEvent: (UpdateEvent) -> Unit = {},
 ) {
     private class Stalled(val phase: Phase) : Exception()
@@ -67,7 +70,9 @@ class UpdateSession(
                 val id = found.identity
                 val inLoader = id?.fm1Loader == true ||
                     (id == null && (found.pending.any(::isReadRequest) || link.desc?.isLoader == true))
-                if (expected != null && !(if (expected.isLoader) inLoader else id == expected))
+                if (expectedPort != null && link.desc?.id != expectedPort ||
+                    expected != null && !(if (expected.isLoader) inLoader else id == expected) ||
+                    expectedProduct != null && (id == null || screenProduct(link, id) != expectedProduct))
                     return UpdateResult.Refused(listOf(Problem(Severity.BLOCK, "changed", "The FM-1 no longer reports the firmware you confirmed. Check My FM-1 and start again.")))
                 if (pkg.model != "FM-1" || (id != null && !id.fm1Running && !id.fm1Loader))
                     return UpdateResult.Refused(listOf(Problem(Severity.BLOCK, "wrong-model", "Both the device and the package must be for the FM-1.")))
@@ -79,7 +84,7 @@ class UpdateSession(
                 if (id == null) return UpdateResult.Refused(
                     listOf(Problem(Severity.BLOCK, "no-answer", "The FM-1 did not answer the identity request.")))
                 log("Identity: ${id.text}")
-                val problems = if (installerOnly) Preflight.checkBootloader(id, pkg) else Preflight.check(id, pkg, chipClass)
+                val problems = if (installerOnly) Preflight.checkBootloader(id, pkg) else Preflight.check(id, pkg, chipClass, open = isOpen(link, id, timing.identityMs))
                 if (Preflight.blocked(problems)) return UpdateResult.Refused(problems)
 
                 current = Phase.STAGING
@@ -100,7 +105,8 @@ class UpdateSession(
             return finishWithLoader(null, ArrayDeque())
         } catch (e: Stalled) {
             return failedFor(e.phase, "The FM-1 stopped asking for data before confirming. " +
-                "Some firmwares refuse to install the same version again.")
+                "Some firmwares refuse to install the same version again. Going back to the official V15 first usually helps.")
+                .copy(stagingStalled = e.phase == Phase.STAGING)
         } catch (e: LinkLost) {
             return failedFor(current, "USB connection lost.")
         } catch (e: Fatal) {
@@ -184,15 +190,17 @@ class UpdateSession(
         return completed(back)
     }
 
-    private fun completed(back: Pair<SysexLink, Identity>): UpdateResult {
+    private suspend fun completed(back: Pair<SysexLink, Identity>): UpdateResult {
         val (bl, id) = back
-        runCatching { bl.close() }
         phase(Phase.VERIFYING, "Checking the new firmware")
-        val ok = Identities.matches(id.text, pkg.product)
+        val reported = try {
+            if (live && id.text != pkg.product && Identities.matches(id.text, pkg.product)) screenProduct(bl, id) else id.text
+        } catch (_: LinkLost) { null } finally { runCatching { bl.close() } }
+        val ok = if (live) reported == pkg.product else Identities.matches(id.text, pkg.product)
         // A firmware may give the unit a name of its own. It just told us who it is, so it can be found again.
         if (ok) bl.desc?.takeIf { !looksFm1(it) }?.let { transport.learned(it) }
-        phase(Phase.DONE, if (ok) "Done: the FM-1 reports ${id.text}" else "Could not verify: ${id.text} differs from ${pkg.product}")
-        return UpdateResult.Success(id.text, ok)
+        phase(Phase.DONE, if (ok) "Done: the FM-1 reports ${reported}" else "Could not confirm ${pkg.product}. The FM-1 reports ${reported ?: id.text}.")
+        return UpdateResult.Success(if (ok) id.text else reported ?: id.text, ok)
     }
 
     /** Unknown devices that failed to identify themselves: never retried (a keyboard that appeared mid-install). */

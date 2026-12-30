@@ -110,6 +110,8 @@ footer { margin-top: auto; padding-top: 32px; font-size: .8rem; color: var(--sof
 .takes { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; } .takes audio { width: 100%; }
 
 /* dialogs */
+.install .cover.compact { width: 96px; border-radius: 22px; }
+.install .btn { max-width: 100%; white-space: normal; }
 dialog { border: 0; padding: 0; background: var(--low); color: inherit; border-radius: 34px; width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); overflow: auto; } dialog::backdrop { background: rgb(0 0 0 / .6); } .inner { padding: 26px; display: flex; flex-direction: column; gap: 16px; }
 .install .inner { align-items: center; text-align: center; } .install pre { font-size: .75rem; color: var(--soft); white-space: pre-wrap; text-align: left; width: 100%; margin: 0; } .install .panel { text-align: left; width: 100%; } .percent { font: 700 3rem var(--head); }
 

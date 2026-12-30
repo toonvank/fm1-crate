@@ -5,8 +5,9 @@ import kotlinx.coroutines.channels.Channel
 import kotlin.concurrent.Volatile
 
 /** Builds a synthetic .fwsc whose markers spell [product]. */
-fun makePackage(product: String, size: Int = 5000, seed: Int = 7): FirmwarePackage {
+fun makePackage(product: String, size: Int = 5000, seed: Int = 7, ownLoader: Boolean = false): FirmwarePackage {
     val raw = kotlin.random.Random(seed).nextBytes(size)
+    if (ownLoader) "FELUCCA-LOADER-1".encodeToByteArray().copyInto(raw, 2000)
     for (i in 0 until 20) {
         val m = if (i < product.length) (product[i].code + i + 1) and 0xFF else 0x7D
         raw[i * 0x30 + 0x2F] = m.toByte()
@@ -27,6 +28,9 @@ class MockFm1(private val scope: CoroutineScope, private var image: FirmwarePack
 
     @Volatile var current: Enum? = null
     @Volatile var identity = initialIdentity
+    /** Some firmwares return only the first three digits unless asked for the whole code. */
+    var fullIdentity: String? = null
+    var fullQueries = 0
     var upgradeCount = 0
     var loaderUpgradeCount = 0
     var committedCount = 0
@@ -57,6 +61,13 @@ class MockFm1(private val scope: CoroutineScope, private var image: FirmwarePack
     /** When set, the loader answers m-bootloader's 0x12 query with this version; [mbootQueries] counts every 0x12 it received. */
     var mbootVersion: String? = null
     var mbootQueries = 0
+    /** FM1 Open, or a firmware built on it: answers M-VAVE's 0x31. [openQueries] counts every 0x31 the running firmware received. */
+    var open = false
+    var openQueries = 0
+    /** A custom firmware that takes no other one straight over it: it reads a little of the package and goes on as before. */
+    var refusesDirect = false
+    /** What the loader calls itself; null: "ota-" and the package's product. */
+    var loaderIdentity: String? = null
     private fun mbootBody(v: String) = ("MBOOT".encodeToByteArray() + byteArrayOf(1, 1, 0, 0x0F, 0x98.toByte(), 0, 0, 0x10, 0, 0x14, 0x60, 0x85.toByte(), 0) +
         ByteArray(8) + byteArrayOf(0, 0) + v.encodeToByteArray() + byteArrayOf(0))
     private var nextId = 1
@@ -86,9 +97,17 @@ class MockFm1(private val scope: CoroutineScope, private var image: FirmwarePack
         while (true) {
             val msg = recv(e, 600_000) ?: return
             if (unitSilent) continue
+            if (Sysex.isUpgrade(msg) && refusesDirect && image.ownLoader && !Identity(identity).isStock) { upgradeCount++; exchange(e, 0, 0, 512); continue }
             if (Sysex.isUpgrade(msg)) { upgradeCount++; if (step1(e)) { if (installerPackage) { e.dead = true; delay(3000); scope.launch { normalMode() } } else loaderMode(rebootDelay = 1500); return } else continue }
             val f = runCatching { Frame.decode(msg) }.getOrNull() ?: continue
-            if (f.cmd == Cmd.IDENTITY) e.toHost.send(Frame(Cmd.IDENTITY, identity.encodeToByteArray().copyOf(27)).encode())
+            if (f.cmd == Cmd.IDENTITY) {
+                val reply = if (f.body.contentEquals(byteArrayOf(1))) {
+                    fullQueries++
+                    fullIdentity ?: continue
+                } else identity
+                e.toHost.send(Frame(Cmd.IDENTITY, reply.encodeToByteArray().copyOf(27)).encode())
+            }
+            if (f.cmd == Cmd.OPEN) { openQueries++; if (open) e.toHost.send(Frame(Cmd.OPEN, "FMC1".encodeToByteArray() + byteArrayOf(1, 7, 0, 1, 0, 2, 0, 0, 0x10) + ByteArray(34)).encode()) }
         }
     }
 
@@ -109,7 +128,7 @@ class MockFm1(private val scope: CoroutineScope, private var image: FirmwarePack
             val msg = recv(e, 600_000) ?: return
             if (Sysex.isUpgrade(msg)) { loaderUpgradeCount++; break }
             val f = runCatching { Frame.decode(msg) }.getOrNull() ?: continue
-            if (f.cmd == Cmd.IDENTITY) e.toHost.send(Frame(Cmd.IDENTITY, "ota-${image.product}".encodeToByteArray().copyOf(27)).encode())
+            if (f.cmd == Cmd.IDENTITY) e.toHost.send(Frame(Cmd.IDENTITY, (loaderIdentity ?: "ota-${image.product}").encodeToByteArray().copyOf(27)).encode())
             if (f.cmd == Cmd.MBOOT) { mbootQueries++; mbootVersion?.let { e.toHost.send(Frame(Cmd.MBOOT, mbootBody(it)).encode()) } }
         }
         var reads = 0
@@ -139,7 +158,7 @@ class MockFm1(private val scope: CoroutineScope, private var image: FirmwarePack
             val msg = recv(e, 600_000) ?: return
             if (Sysex.isUpgrade(msg)) { loaderUpgradeCount++; return }
             val f = runCatching { Frame.decode(msg) }.getOrNull() ?: continue
-            if (f.cmd == Cmd.IDENTITY) e.toHost.send(Frame(Cmd.IDENTITY, "ota-${image.product}".encodeToByteArray().copyOf(27)).encode())
+            if (f.cmd == Cmd.IDENTITY) e.toHost.send(Frame(Cmd.IDENTITY, (loaderIdentity ?: "ota-${image.product}").encodeToByteArray().copyOf(27)).encode())
         }
     }
 

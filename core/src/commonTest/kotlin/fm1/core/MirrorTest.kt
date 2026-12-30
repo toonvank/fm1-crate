@@ -96,6 +96,40 @@ class MirrorTest {
         assertEquals(BigScreen.Got.NOTHING, lcd.apply(BigScreen.hello2(true)))
     }
 
+    // ---- The add-on ----
+    private fun n21(v: Int) = intArrayOf(v and 127, v shr 7 and 127, v shr 14)
+    /** Bytes as they went to the display; [total]: of the whole transfer. */
+    private fun sent(command: Boolean, at: Int, total: Int, vararg b: Int) = msg(0xF0, 0x7D, 0x4C, 0x57, *n21(at or (1 shl 20) or (if (command) 1 shl 19 else 0)),
+        *(if (at == 0) n21(total) else intArrayOf()), *b.flatMap { listOf(it and 127, it shr 7) }.toIntArray(), 0xF7)
+    private fun paint(at: Int, total: Int, vararg token: Int) = msg(0xF0, 0x7D, 0x4C, 0x57, *n21(at), *(if (at == 0) n21(total) else intArrayOf()), *token, 0xF7)
+    /** [n] new pixels of [c]. The display wants the high byte first, the FM-1's memory the low one. */
+    private fun fresh(c: Int, n: Int): IntArray { val v = (c and 255 shl 8) or (c shr 8)
+        return if (n < 16) intArrayOf((n - 1 shl 2) or (v shr 14), v shr 7 and 127, v and 127) else intArrayOf(60 or (v shr 14), v shr 7 and 127, v and 127, n - 16 and 127, n - 16 shr 7) }
+
+    @Test fun addOnFollowsTheDisplay() {
+        val lcd = AddOn()
+        fun window(x0: Int, x1: Int, y0: Int, y1: Int) {
+            assertTrue(lcd.apply(sent(true, 0, 1, 0x2A))); lcd.apply(sent(false, 0, 4, 0, x0, 0, x1))
+            lcd.apply(sent(true, 0, 1, 0x2B)); lcd.apply(sent(false, 0, 4, 0, y0, 0, y1)); lcd.apply(sent(true, 0, 1, 0x2C))
+        }
+        window(10, 13, 20, 21)
+        lcd.apply(paint(0, 16, *fresh(0xF800, 3), *fresh(0x001F, 1), 64 or (0 shl 3) or 1))                    // red x3, blue, red x2 from the last colours
+        lcd.apply(paint(12, 16, 64 or (1 shl 3) or 1))                                                         // blue x2, in a message of its own
+        assertEquals(listOf(black, red, red, red, blue, black), lcd.argb.slice(20 * 240 + 9..20 * 240 + 14))
+        assertEquals(listOf(red, red, blue, blue), lcd.argb.slice(21 * 240 + 10..21 * 240 + 13))
+        window(0, 239, 0, 239); lcd.apply(paint(0, 115200, *fresh(0x001F, 16000)))
+        lcd.apply(paint(32000, 115200, *fresh(0xF800, 9000)))                                                  // a message lost before this one? No: it follows
+        lcd.apply(paint(60000, 115200, *fresh(0xF800, 2)))                                                     // and here one is missing
+        assertEquals(listOf(blue, red), lcd.argb.slice(15999..16000)); assertEquals(listOf(black, red, red, black), lcd.argb.slice(29999..30002))
+        window(238, 245, 239, 239); lcd.apply(sent(false, 0, 6, 0xF8, 0, 0, 0x1F, 0xF8, 0)); assertEquals(listOf(red, blue), lcd.argb.takeLast(2))   // outside: left out
+        // KMEN's display driver: no commands to be seen, only columns, rows, pixels. The viewer came in between columns and rows.
+        val quiet = AddOn(); val cols = sent(false, 0, 4, 0, 10, 0, 12); val rows = sent(false, 0, 4, 0, 30, 0, 30); val three = paint(0, 6, *fresh(0xF800, 3))
+        for (m in listOf(rows, three, cols, rows, three, cols, rows, three)) quiet.apply(m)
+        assertEquals(3, quiet.argb.count { it == red }); assertEquals(listOf(red, red, red), quiet.argb.slice(30 * 240 + 10..30 * 240 + 12))
+        for (m in listOf(AddOn.hello, BigScreen.hello1(true), row(0, 0, 1, 0, 0, 0), byteArrayOf(), msg(0xF0, 0x7D, 0x4C, 0x57, 0xF7))) assertFalse(lcd.apply(m))
+        for (cut in listOf(paint(0, 9, 0), paint(0, 9, 127), paint(0, 9, 127, 1), msg(0xF0, 0x7D, 0x4C, 0x57, 0, 0, 0, 0xF7), sent(false, 0, 4))) assertTrue(lcd.apply(cut))
+    }
+
     /** An FM-1 that answers what [answer] says to each question. The questions come out as "base2", "two1", "one0" and so on. */
     private fun TestScope.asking(answer: suspend (String, suspend (ByteArray) -> Unit) -> Unit): Pair<Transport, MutableList<String>> {
         val dev = MockFm1(backgroundScope, makePackage("FM-1_8000014"), "FM-1_8000014").also { it.start() }
@@ -105,7 +139,7 @@ class MirrorTest {
                 val link = dev.open(timeoutMs, match) ?: return null
                 return object : SysexLink by link {
                     override suspend fun send(message: ByteArray) {
-                        val q = if (message[1] == 0x7D.toByte()) (if (message[2] == 0x46.toByte()) "one" else "two") + message[message.size - 2]
+                        val q = if (message[1] == 0x7D.toByte()) (when (message[2].toInt()) { 0x46 -> "one"; 0x4C -> "add"; else -> "two" }) + message[message.size - 2]
                             else Frame.decode(message).let { if (it.cmd != 0x50) return link.send(message); "base" + it.body[0] }
                         log += q
                         answer(q) { dev.current!!.toHost.send(it) }
@@ -116,14 +150,15 @@ class MirrorTest {
     }
 
     // The viewer measures real time and the test's clock does not, so these two run on real delays.
-    @Test fun findsEachOfTheThreeWaysAndStaysWithIt() = runTest {
-        for ((ways, wanted) in listOf(setOf("one") to "one0", setOf("two") to "two0", setOf("one", "two") to "two0", setOf("base") to "base1")) {
+    @Test fun findsEachScreenProtocolAndStaysWithIt() = runTest {
+        for ((ways, wanted) in listOf(setOf("one") to "one0", setOf("two") to "two0", setOf("one", "two") to "two0", setOf("base") to "base1", setOf("add") to "add1")) {
             val (device, log) = asking { q, reply ->
                 val way = q.dropLast(1)
                 if (way in ways && q != "base0") {
                     if (way == "two") reply(info)
                     if (q.last() != '0' && q != "base1") when (way) {
                         "one" -> reply(row(0, 0, 1, 0, 0x70, 3))
+                        "add" -> { reply(sent(command = true, 0, 1, 0x2C)); reply(paint(0, 115200, *fresh(0xF800, 2))) }
                         "two" -> { reply(tile(0, 0, 1, 1, *newRed)); reply(sync) }
                         else -> reply(rect(0, 0, 1, 1, 0, 0xc0, 0xf8, 0).encode())
                     }
@@ -149,6 +184,6 @@ class MirrorTest {
             val e = assertFailsWith<IllegalStateException> { mirrorScreen(device, Identity("FM-1_8000014")) { fail("nothing came") } }
             assertTrue("does not send its screen" in e.message!!)
         }
-        assertEquals(setOf("base2", "two1", "one1", "base0"), log.toSet()); assertEquals("base0", log.last())
+        assertEquals(setOf("base2", "two1", "one1", "add1", "base0"), log.toSet()); assertEquals("base0", log.last())
     }
 }

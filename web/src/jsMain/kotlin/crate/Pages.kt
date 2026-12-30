@@ -26,7 +26,7 @@ fun Discover() {
     Div({ classes("chips") }) {
         for (f in c.saved) Chip("⚡ ${f.name}", false) { c.applyFilter(f) }
         for ((k, n) in KINDS) Chip(n, c.filter.kind == k) { c.find(c.filter.copy(kind = if (c.filter.kind == k) null else k)) }
-        for (t in listOf(Trait.THIS_WEEK, Trait.NOT_TRIED, Trait.STABLE, Trait.NEW_CHIP, Trait.LIVE_SCREEN)) Chip(t.label, t in c.filter.traits) { c.toggle(t) }
+        for (t in listOf(Trait.THIS_WEEK, Trait.NOT_TRIED, Trait.STABLE, Trait.NEW_CHIP, Trait.LIVE_SCREEN, Trait.SCREEN_PATCH)) Chip(t.label, t in c.filter.traits) { c.toggle(t) }
     }
     if (c.catalog == null) { if (c.catalogError) Empty("warn", "No list yet", "The firmware list could not be loaded. Check your connection.", "Try again") { c.loadCatalog() } else Div({ classes("center") }) { Spinner() }; return }
     if (plain) {
@@ -151,7 +151,7 @@ fun Detail(id: String) {
             Div({ classes("row", "actions") }) {
                 val on = c.onUnit
                 if (e.installable) {
-                    Btn(if (on?.entryId == id && on.sha256.isNotEmpty() && on.sha256 != e.sha256) "Update" else "Install", "usb", "main large") { c.install(e) }
+                    Btn(if (on?.entryId == id && on.sha256.isNotEmpty() && on.releaseSha != e.sha256) "Update" else "Install", "usb", "main large") { c.install(e) }
                     Btn("Try it", "play", "large") { c.open(Route("try", id)) }
                 } else Link(e.makerPage, "Install from the maker's page", "btn main large")
             }
@@ -165,6 +165,7 @@ fun Detail(id: String) {
             Div({ classes("tagrow") }) {
                 version(e.version)?.let { Tag(it) }; if (e.beta) Tag("beta"); ago(e.published ?: e.date)?.let { Tag("updated $it") }; Tag("${short(e.installs)} installs"); if (e.installs7 > 0) Tag("↑ ${short(e.installs7)} this week")
                 e.stars?.let { Tag("★ ${short(it)}") }; e.license?.let { Tag(it) }; if (e.builtFromSource) Tag("built from source"); if (e.sendsScreen) Tag("live screen"); if (e.usbKeyboard) Tag("can act as a USB keyboard")
+                if (e.screenPatch != null) Tag("live screen patch available")
             }
             if (e.bigScreen != null) Panel {
                 H3 { Text("On your monitor") }
@@ -276,8 +277,11 @@ fun MyUnit() {
     if (!c.midi.supported) Panel("warn") { H3 { Text("Installing needs Web MIDI") }; P { Text("Open this page in Chrome, Edge or Firefox on a computer, or use the desktop or Android app. Everything else works here.") }; Link("https://github.com/toonvank/fm1-crate/releases/latest", "Get the app", "btn") }
     else if (!c.midiOn) Panel { P { Text("Connect the FM-1 with a USB data cable, switch it on and press Connect. Your browser then asks whether this page may use MIDI devices: that is how firmware gets on the FM-1.") } }
     if (left != null && p !is Probe.Running) Panel("bad") { H3 { Text("${left.title} was not finished") }; P { Text("Leave the FM-1 switched on and connected, then finish the install.") }; Btn("Finish the install", kind = "main") { c.resumeInstall() } }
-    if (p is Probe.Running && !c.probing && c.flow == null) UsbScreen(p.identity)
-    if (c.flow == null) UsbRecorder()
+    if (c.flow == null) {
+        val usb = remember { UsbRecorderState() }
+        if (p is Probe.Running && !c.probing) UsbScreen(p.identity) { usb.recording != null || usb.busy }
+        UsbRecorder(usb)
+    }
     Takes()
     if (r != null) Div({ classes("next") }) {
         if (e != null) A(page(e)) { Cover(e, kind = "mid") } else Cover(null, r.name, "mid")
