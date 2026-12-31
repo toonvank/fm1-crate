@@ -14,7 +14,7 @@
       }
     },
     "address": "https://toonvank.github.io/fm1-crate/fdroid/repo",
-    "timestamp": 1798670125000,
+    "timestamp": 1798707003000,
     "categories": {
       "Connectivity": {
         "name": {
@@ -31,14 +31,14 @@
   "packages": {
     "com.toonvank.crate": {
       "metadata": {
-        "added": 1798670124000,
+        "added": 1798707000000,
         "categories": [
           "Multimedia",
           "Connectivity"
         ],
         "changelog": "https://github.com/toonvank/fm1-crate/blob/main/CHANGELOG.md",
         "issueTracker": "https://github.com/toonvank/fm1-crate/issues",
-        "lastUpdated": 1798670125000,
+        "lastUpdated": 1798707002000,
         "license": "GPL-3.0-only",
         "sourceCode": "https://github.com/toonvank/fm1-crate",
         "screenshots": {
@@ -56,8 +56,8 @@
               },
               {
                 "name": "/com.toonvank.crate/en-US/phoneScreenshots/3.jpg",
-                "sha256": "0c329af7d565c7e9ab6941b6be01b14a91a5f89305a022954ce181689f82c94e",
-                "size": 62288
+                "sha256": "f6514c4052f3380b97d42c07d994be390f4e79af2c6f74e80f2339650df5eaee",
+                "size": 56329
               },
               {
                 "name": "/com.toonvank.crate/en-US/phoneScreenshots/4.jpg",
@@ -95,7 +95,7 @@
           "en-US": "Find, try, collect and install community firmwares for the M-VAVE FM-1 synth"
         },
         "description": {
-          "en-US": "FM-1 Crate is for owners of the M-VAVE FM-1 pocket synth, and for anyone curious about it. It shows more than 600 community firmwares from The Firmware Hub, with pictures.\n\n* Discover: trending, new, recently updated, hidden gems, and filters you can save\n* Try it: runs the firmware on your phone, with its screen, sound, knobs and keys. No FM-1 needed\n* See the FM-1's own screen live on your phone, with firmware that sends it\n* Play your FM-1 from another MIDI keyboard, also with the screen off\n* Record your FM-1 over USB, and cut the take in the studio\n* Wishlist, queue, ratings, notes and a history of what you installed\n* Install over USB, and go back to the official firmware\n* Sync through one file you own, in a place you choose\n* No ads, no analytics, no account needed\n\nInstalling firmware is at your own risk. The Linux version has installed firmware on a real FM-1. The Android version and the experimental live screen patch have only been tested with a simulated one.\n\nThe firmwares are made by many different people, each under its own licence, and some are not free software. The app downloads one only when you ask for it. FM-1 Crate is not affiliated with M-VAVE.\n"
+          "en-US": "FM-1 Crate is for owners of the M-VAVE FM-1 pocket synth, and for anyone curious about it. It shows more than 600 community firmwares from The Firmware Hub, with pictures.\n\n* Discover: trending, new, recently updated, hidden gems, and filters you can save\n* Try it: runs the firmware on your phone, with its screen, sound, knobs and keys. No FM-1 needed\n* Play any firmware by touching its screen: drag a dial, tap a step, choose a row\n* Close the app and it plays on, with Pause and Stop in the notification\n* See the FM-1's own screen live on your phone, with firmware that sends it\n* Play your FM-1 from another MIDI keyboard, also with the screen off\n* Record your FM-1 over USB, and cut the take in the studio\n* Wishlist, queue, ratings, notes and a history of what you installed\n* Install over USB, and go back to the official firmware\n* Sync through one file you own, in a place you choose\n* No ads, no analytics, no account needed\n\nInstalling firmware is at your own risk. The Linux version has installed firmware on a real FM-1. The Android version and the experimental live screen patch have only been tested with a simulated one.\n\nThe firmwares are made by many different people, each under its own licence, and some are not free software. The app downloads one only when you ask for it. FM-1 Crate is not affiliated with M-VAVE.\n"
         },
         "icon": {
           "en-US": {
@@ -107,8 +107,65 @@
         "preferredSigner": "9b29ec3be89719d613f961309f372a5635c8e3876c0f9569ece4e405d2f1c3c2"
       },
       "versions": {
+        "ba2ca7deec3981218dbf65f5a6dfb3f76a1f1973d888a9455e7b46db0c03e0bf": {
+          "added": 1798707002000,
+          "file": {
+            "name": "/fm1-crate-0.6.0.apk",
+            "sha256": "ba2ca7deec3981218dbf65f5a6dfb3f76a1f1973d888a9455e7b46db0c03e0bf",
+            "size": 10471399
+          },
+          "manifest": {
+            "nativecode": [
+              "arm64-v8a",
+              "x86_64"
+            ],
+            "versionName": "0.6.0",
+            "versionCode": 7,
+            "usesSdk": {
+              "minSdkVersion": 26,
+              "targetSdkVersion": 36
+            },
+            "signer": {
+              "sha256": [
+                "9b29ec3be89719d613f961309f372a5635c8e3876c0f9569ece4e405d2f1c3c2"
+              ]
+            },
+            "usesPermission": [
+              {
+                "name": "android.permission.INTERNET"
+              },
+              {
+                "name": "android.permission.ACCESS_NETWORK_STATE"
+              },
+              {
+                "name": "android.permission.WAKE_LOCK"
+              },
+              {
+                "name": "android.permission.FOREGROUND_SERVICE"
+              },
+              {
+                "name": "android.permission.FOREGROUND_SERVICE_SPECIAL_USE"
+              },
+              {
+                "name": "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
+              },
+              {
+                "name": "android.permission.POST_NOTIFICATIONS"
+              },
+              {
+                "name": "android.permission.RECORD_AUDIO"
+              },
+              {
+                "name": "android.permission.RECEIVE_BOOT_COMPLETED"
+              },
+              {
+                "name": "com.toonvank.crate.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+              }
+            ]
+          }
+        },
         "9e65e1a4988752b172613514ea343ca17bc13f885197958c559ad6ca17cc78c8": {
-          "added": 1798670125000,
+          "added": 1798707002000,
           "file": {
             "name": "/fm1-crate-0.5.0.apk",
             "sha256": "9e65e1a4988752b172613514ea343ca17bc13f885197958c559ad6ca17cc78c8",
@@ -162,7 +219,7 @@
           }
         },
         "e4f0a641260dfe148c3e7e735464ca00813c9c22c14c118ccbd413c4361add10": {
-          "added": 1798670125000,
+          "added": 1798707001000,
           "file": {
             "name": "/fm1-crate-0.4.0.apk",
             "sha256": "e4f0a641260dfe148c3e7e735464ca00813c9c22c14c118ccbd413c4361add10",
@@ -216,7 +273,7 @@
           }
         },
         "bf8f8ee3a43dd72eec767b36b7bcb62eeb8602ecedc036ffb0ffc1fc849a1557": {
-          "added": 1798670125000,
+          "added": 1798707001000,
           "file": {
             "name": "/fm1-crate-0.3.0.apk",
             "sha256": "bf8f8ee3a43dd72eec767b36b7bcb62eeb8602ecedc036ffb0ffc1fc849a1557",
@@ -270,7 +327,7 @@
           }
         },
         "4f1ae40d5d1193651786bcc8ec463edac4cc9aad2f95cb2dce2ca870dcabfff2": {
-          "added": 1798670124000,
+          "added": 1798707001000,
           "file": {
             "name": "/fm1-crate-0.2.0.apk",
             "sha256": "4f1ae40d5d1193651786bcc8ec463edac4cc9aad2f95cb2dce2ca870dcabfff2",
@@ -321,7 +378,7 @@
           }
         },
         "fff5c4044ed745b5a2e9cc004fa042b2fef6a54fe8ba032f954be4c48f4ef4cc": {
-          "added": 1798670124000,
+          "added": 1798707000000,
           "file": {
             "name": "/fm1-crate-0.1.0.apk",
             "sha256": "fff5c4044ed745b5a2e9cc004fa042b2fef6a54fe8ba032f954be4c48f4ef4cc",
