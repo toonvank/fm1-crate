@@ -1,0 +1,10 @@
+[package]
+name = "sites"
+version = "0.0.0"
+edition = "2021"
+[dependencies]
+fm1-soc = { path = "../fm1-emu-trace/crates/fm1-soc" }
+fm1-core = { path = "../fm1-emu-trace/crates/fm1-core" }
+[profile.release]
+opt-level = 3
+[workspace]

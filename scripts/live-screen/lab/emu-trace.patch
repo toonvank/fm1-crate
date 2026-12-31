@@ -1,0 +1,100 @@
+diff --git a/crates/fm1-core/src/lib.rs b/crates/fm1-core/src/lib.rs
+index 3ca2a04..83f22db 100644
+--- a/crates/fm1-core/src/lib.rs
++++ b/crates/fm1-core/src/lib.rs
+@@ -708,7 +708,7 @@ impl Cpu {
+     /// their tests per instruction, which cost it 30%).
+     #[inline(always)]
+     fn run_fast_in<B: Bus, const STRETCH: bool, const COST: bool>(&mut self, bus: &mut B, budget: u32) -> Result<(u32, bool), CoreError> {
+-        if trace_on() {
++        if trace_on() || SLOW.load(std::sync::atomic::Ordering::Relaxed) {
+             return Ok((0, false));
+         }
+         let mut n = 0u32;
+@@ -1699,6 +1699,8 @@ impl Cpu {
+ 
+     /// Fetch/decode/execute one instruction (`step_one`), and with `cost_model` its cost.
+     pub fn step<B: Bus>(&mut self, bus: &mut B) -> Result<(), CoreError> {
++        LAST_PC.store(self.pc, std::sync::atomic::Ordering::Relaxed);
++        REGS_AT.store(self.regs.as_mut_ptr(), std::sync::atomic::Ordering::Relaxed);
+         if self.isa_hist.is_some() {
+             let slot = self.fetch(bus)?;
+             if let (Some(x), Some(h)) = (self.icache_x[slot], self.isa_hist.as_mut()) {
+@@ -9715,3 +9717,10 @@ pub fn describe(win: u64, pc: u32) -> Option<String> {
+ 
+ }
+ 
++
++pub static SLOW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++pub static LAST_PC: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
++
++pub static REGS_AT: std::sync::atomic::AtomicPtr<u32> = std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
++/// the registers of the instruction being run that hold `v`
++pub fn regs_with(v: u32) -> u16 { let p = REGS_AT.load(std::sync::atomic::Ordering::Relaxed); if p.is_null() { return 0 } (0..16).filter(|&i| unsafe { *p.add(i) } == v).fold(0, |m, i| m | 1 << i) }
+diff --git a/crates/fm1-soc/src/lib.rs b/crates/fm1-soc/src/lib.rs
+index bbccae2..f69c373 100644
+--- a/crates/fm1-soc/src/lib.rs
++++ b/crates/fm1-soc/src/lib.rs
+@@ -262,6 +262,12 @@ pub struct Soc {
+     pub xip: Vec<u8>,
+     pub ram: Ram,
+     pub lcd: Lcd,
++    /// research: (RAM address, bytes) of each pixel transfer
++    pub lcd_log: Vec<(u32, u32)>,
++    pub limits: std::collections::BTreeSet<(u32, u32, u32)>,
++    /// (pc, 0 byte / 1 DMA, D/C) -> (times, fewest, most bytes)
++    pub sites: std::collections::BTreeMap<(u32, u8, bool), (u32, u32, u32)>,
++    pub site_regs: std::collections::BTreeMap<(u32, bool), (u16, u16)>,
+     /// SPI0 + the external NOR flash (1 MiB; `--flash` image loaded at 0).
+     pub flash: SpiFlash,
+     /// Console bytes written through DBG_MSG / UART-style debug boxes (the first `CONSOLE_MAX`).
+@@ -533,6 +539,10 @@ impl Soc {
+             ovl: Ram::new(512 * 1024),
+             sram2: Ram::new(256 * 1024),
+             lcd: Lcd::new(),
++            lcd_log: Vec::new(),
++            limits: Default::default(),
++            sites: Default::default(),
++            site_regs: Default::default(),
+             flash: SpiFlash::new(),
+             console: Vec::new(),
+             dbg_cause: 0,
+@@ -823,6 +833,8 @@ impl Soc {
+         }
+     }
+ 
++    pub fn peek_baud(&mut self) -> u32 { self.sfr_get(0x11d04) }
++
+     /// A USB cable to a host (usb.rs): the SIE answers, and a frame every millisecond.
+     pub fn usb_plug(&mut self) {
+         self.usb.plug(self.periph.hz);
+@@ -1014,6 +1026,7 @@ impl Soc {
+     }
+ 
+     fn sfr_set(&mut self, addr: u32, v: u32) {
++        if addr == 0x1eee380 || addr == 0x1eee388 { self.limits.insert((fm1_core::LAST_PC.load(std::sync::atomic::Ordering::Relaxed), addr, v)); }
+         if addr < SFR_LO_END && addr & 3 == 0 {
+             self.sfr_lo[(addr >> 2) as usize] = v;
+             return;
+@@ -1023,6 +1036,13 @@ impl Soc {
+ 
+     /// SPI1/MMIO side effects on 32-bit writes.
+     fn spi1_write(&mut self, addr: u32, value: u32) {
++        if addr == 0x11d08 || addr == 0x11d10 {
++            let dc = self.lcd_dc().unwrap_or(false);
++            let n = if addr == 0x11d10 { value } else { 1 };
++            let e = self.sites.entry((fm1_core::LAST_PC.load(std::sync::atomic::Ordering::Relaxed), (addr == 0x11d10) as u8, dc)).or_insert((0, u32::MAX, 0));
++            e.0 += 1; e.1 = e.1.min(n); e.2 = e.2.max(n);
++            if addr == 0x11d10 { let (a, c) = (fm1_core::regs_with(self.sfr_get(0x11d0c)), fm1_core::regs_with(value)); let r = self.site_regs.entry((fm1_core::LAST_PC.load(std::sync::atomic::Ordering::Relaxed), dc)).or_insert((0xffff, 0xffff)); r.0 &= a; r.1 &= c; }
++        }
+         match addr {
+             0x11d00 => {
+                 // CON: bit14 clears the pending transfer-done (and its IRQ 16), bit13 enables
+@@ -1052,6 +1072,7 @@ impl Soc {
+                 // CNT: DMA `value` bytes from RAM[ADR] through the panel
+                 let adr = self.sfr_get(0x11d0c);
+                 let n = value.min(0x40000);
++                if n >= 16 { self.lcd_log.push((adr, n)); }
+                 // the DMA source is a bus address (RAM, SRAM or XIP)
+                 let bytes: Vec<u8> = (0..n).map(|i| self.read8(adr.wrapping_add(i))).collect();
+                 match self.lcd_dc() {

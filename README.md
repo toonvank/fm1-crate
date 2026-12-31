@@ -68,7 +68,7 @@ Crate reads [fm1-base](https://github.com/tidelands/fm1-base)'s mirror and both 
 | Send their screen as they are | 92 | *Live screen built in* |
 | Have a separate Big Screen version by Patrick F. Kellogg | 276 | *Has a Big Screen version*. The firmware's page links to it. |
 | Neither of the above | 316, plus M-VAVE's own V15 | |
-| Crate can add a live screen, see below | 554 of the last two rows, and it can try any other | *Live screen patch available* |
+| Crate can add a live screen, see below | 555 of the last two rows, and it can try any other | *Live screen patch available* |
 
 ### Add live screen (experimental)
 
@@ -79,7 +79,7 @@ Crate reads [fm1-base](https://github.com/tidelands/fm1-base)'s mirror and both 
 A firmware that does not send its screen can get that from Crate while it is installed. On the install screen, under **Add to …**, switch on **Live screen**.
 An update of the firmware starts with the switch as you had it. **My FM-1** says whether the firmware on your FM-1 can get one, and has an **Add live screen** button.
 
-- **554 firmwares have a tested patch,** **KMEN** and **NACHTFAHRT** among them. Each release was played in an emulator next to the original: the picture is
+- **555 firmwares have a tested patch,** **KMEN** and **NACHTFAHRT** among them. Each release was played in an emulator next to the original: the picture is
   right, and without a viewer it looks and sounds as before. While you watch, 22 of them lose some of the MIDI notes they send themselves, and 5 fill their picture
   in as you change pages. Crate says so before it installs one. **Discover → Filters → Live screen patch available** lists them. Six more have a tested
   patch for when you pick their file yourself: firmwares with their own installer page, Melodee among them.

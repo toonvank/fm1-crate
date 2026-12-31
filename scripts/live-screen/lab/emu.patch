@@ -1,0 +1,245 @@
+diff --git a/crates/fm1-soc/src/lcd.rs b/crates/fm1-soc/src/lcd.rs
+index d607858..3ab2592 100644
+--- a/crates/fm1-soc/src/lcd.rs
++++ b/crates/fm1-soc/src/lcd.rs
+@@ -30,6 +30,8 @@ pub struct Lcd {
+     /// pixels received since the last RAMWR (trace aid)
+     pub pixels_in_window: u64,
+     pub display_on: bool,
++    /// data bytes that came after a command which takes none for the picture
++    pub stray: u64,
+ }
+ 
+ impl Default for Lcd {
+@@ -54,6 +56,7 @@ impl Lcd {
+             inverted: false,
+             pixels_in_window: 0,
+             display_on: false,
++            stray: 0,
+         }
+     }
+ 
+@@ -62,7 +65,15 @@ impl Lcd {
+         #[allow(unreachable_patterns)]
+         match (self.phase, data) {
+             (Phase::Cmd, false) => self.handle_cmd(byte),
+-            (Phase::Cmd, true) => self.pixel_byte(byte),
++            // Data after a command that is no memory write is that command's own (get scanline 0x45, read
++            // with three clocked bytes, for one): a panel never takes it for pixels.
++            (Phase::Cmd, true) => {
++                if matches!(self.cmd, 0x2C | 0x3C) {
++                    self.pixel_byte(byte)
++                } else {
++                    self.stray += 1;
++                }
++            }
+             (Phase::Arg { need }, true) => {
+                 if self.arg_next < 4 {
+                     self.arg[self.arg_next] = byte;
+@@ -97,6 +108,11 @@ impl Lcd {
+                 self.phase = Phase::Pixel;
+                 self.pixel_hi = None;
+             }
++            // memory write continue: on from where the last write stopped
++            0x3C => {
++                self.phase = Phase::Pixel;
++                self.pixel_hi = None;
++            }
+             0x21 => self.inverted = true,
+             0x22 => self.inverted = false,
+             0x29 => self.display_on = true,
+@@ -219,6 +235,29 @@ fn lcd_trace_on() -> bool {
+ #[cfg(test)]
+ mod tests {
+     use super::*;
++    #[test]
++    fn what_is_clocked_for_a_read_is_no_pixel() {
++        let mut lcd = Lcd::new();
++        for (b, data) in [(0x2a, false), (0, true), (0, true), (0, true), (1, true), (0x2b, false), (0, true), (0, true), (0, true), (0, true), (0x2c, false)] {
++            lcd.feed(b, data);
++        }
++        for b in [0x12, 0x34, 0x56, 0x78] {
++            lcd.feed(b, true);
++        }
++        assert_eq!(&lcd.fb[..2], &[0x1234, 0x5678]);
++        // get scanline: a dummy byte and two of the answer, clocked with the line high
++        lcd.feed(0x45, false);
++        for _ in 0..3 {
++            lcd.feed(0xff, true);
++        }
++        assert_eq!((&lcd.fb[..2], lcd.stray), (&[0x1234, 0x5678][..], 3));
++        // and a write goes on where it stopped when it is told to
++        lcd.feed(0x3c, false);
++        lcd.feed(0xab, true);
++        lcd.feed(0xcd, true);
++        assert_eq!(&lcd.fb[..2], &[0xabcd, 0x5678]);
++    }
++
+     #[test]
+     fn revision_tracks_partial_updates_and_reset() {
+         let mut lcd = Lcd::new();
+diff --git a/crates/fm1-soc/src/lib.rs b/crates/fm1-soc/src/lib.rs
+index bbccae2..48322e5 100644
+--- a/crates/fm1-soc/src/lib.rs
++++ b/crates/fm1-soc/src/lib.rs
+@@ -262,6 +262,10 @@ pub struct Soc {
+     pub xip: Vec<u8>,
+     pub ram: Ram,
+     pub lcd: Lcd,
++    /// research: (RAM address, bytes) of each pixel transfer
++    pub lcd_log: Vec<(u32, u32)>,
++    /// research: a hash of the panel's picture after each transfer, while there is a list to put it in
++    pub lcd_hash: Option<Vec<u64>>,
+     /// SPI0 + the external NOR flash (1 MiB; `--flash` image loaded at 0).
+     pub flash: SpiFlash,
+     /// Console bytes written through DBG_MSG / UART-style debug boxes (the first `CONSOLE_MAX`).
+@@ -533,6 +537,8 @@ impl Soc {
+             ovl: Ram::new(512 * 1024),
+             sram2: Ram::new(256 * 1024),
+             lcd: Lcd::new(),
++            lcd_log: Vec::new(),
++            lcd_hash: None,
+             flash: SpiFlash::new(),
+             console: Vec::new(),
+             dbg_cause: 0,
+@@ -823,10 +829,12 @@ impl Soc {
+         }
+     }
+ 
++    pub fn peek_baud(&mut self) -> u32 { self.sfr_get(0x11d04) }
++
+     /// A USB cable to a host (usb.rs): the SIE answers, and a frame every millisecond.
+     pub fn usb_plug(&mut self) {
+         self.usb.plug(self.periph.hz);
+-        self.periph.usb_period = (self.periph.hz / 1000).max(1);
++        self.periph.usb_period = (self.periph.hz / 1000 / crate::usb::in_per_ms() as u64).max(1);
+         self.periph.usb_next = self.periph.cycles + self.periph.usb_period;
+         self.periph.next_due = 0;
+     }
+@@ -1052,6 +1060,7 @@ impl Soc {
+                 // CNT: DMA `value` bytes from RAM[ADR] through the panel
+                 let adr = self.sfr_get(0x11d0c);
+                 let n = value.min(0x40000);
++                if n >= 16 { self.lcd_log.push((adr, n)); }
+                 // the DMA source is a bus address (RAM, SRAM or XIP)
+                 let bytes: Vec<u8> = (0..n).map(|i| self.read8(adr.wrapping_add(i))).collect();
+                 match self.lcd_dc() {
+@@ -1062,6 +1071,7 @@ impl Soc {
+                     }
+                     None => self.periph.smk.pad_frame(&bytes),
+                 }
++                if let Some(h) = &mut self.lcd_hash { h.push(picture_hash(&self.lcd.fb[..57600])); }
+                 self.sfr_set(addr, 0);
+                 self.spi1_done(n);
+             }
+@@ -1689,6 +1699,9 @@ pub struct Stock {
+     pub usr_layout: fwsc::UsrLayout,
+ }
+ 
++/// research: which picture this is
++pub fn picture_hash(fb: &[u16]) -> u64 { fb.iter().fold(0xcbf29ce484222325u64, |h, c| (h ^ *c as u64).wrapping_mul(0x100000001b3)) }
++
+ pub fn stock_from_package(pkg: &[u8], syx: Option<&[u8]>) -> Result<Stock, String> {
+     let u = fwsc::unpack(pkg)?;
+     let board = Board::of_identity(&u.identity);
+diff --git a/crates/fm1-soc/src/usb.rs b/crates/fm1-soc/src/usb.rs
+index 37c1447..76769ef 100644
+--- a/crates/fm1-soc/src/usb.rs
++++ b/crates/fm1-soc/src/usb.rs
+@@ -42,6 +42,8 @@
+ 
+ use std::collections::VecDeque;
+ 
++pub fn in_per_ms() -> u32 { static N: std::sync::OnceLock<u32> = std::sync::OnceLock::new(); *N.get_or_init(|| std::env::var("FM1_IN_PER_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(1)) }
++
+ pub const USB_LO: u32 = 0x11800;
+ pub const USB_HI: u32 = 0x1183f;
+ /// USB_IO_CON0: the pads; bit 6 is the D+ pull-up (attach).
+@@ -253,6 +255,7 @@ pub struct Usb {
+     lang: u16,
+     product: String,
+     midi_in_ep: u8,
++    sub: u32,
+     midi_out_ep: u8,
+     out_q: VecDeque<[u8; 4]>,
+     in_q: VecDeque<[u8; 4]>,
+@@ -276,6 +279,11 @@ pub struct Usb {
+     pub sie_accesses: u64,
+     /// Packets each way on the MIDI endpoints.
+     pub out_packets: u64,
++    /// Where the firmware has its packets: (endpoint, address), each once.
++    pub rx_at: Vec<(u8, u32)>,
++    pub tx_at: Vec<(u8, u32)>,
++    /// How often the firmware wrote an IN buffer's address.
++    pub tadr_writes: u64,
+     pub in_packets: u64,
+ }
+ 
+@@ -339,7 +347,8 @@ impl Usb {
+                 let done = self.sie_on() && now >= self.sie_done_at;
+                 (self.con1 & 0xff_7f00) | if done { 0x8000 | self.sie_data as u32 } else { 0 }
+             }
+-            _ => self.regs[i],
++            // WL82.h: the endpoints' counts and buffer addresses are write-only (___WO)
++            _ => 0,
+         }
+     }
+ 
+@@ -368,7 +377,12 @@ impl Usb {
+                 }
+                 self.sie_done_at = now + self.sie_cycles;
+             }
+-            _ => self.regs[i] = v,
++            _ => {
++                if i == 7 || i == 14 {
++                    self.tadr_writes += 1;
++                }
++                self.regs[i] = v
++            }
+         }
+     }
+ 
+@@ -605,6 +619,9 @@ impl Usb {
+         }
+         // (a bulk packet is at most 64 bytes at full speed, an isochronous one 1023)
+         let (at, len) = (self.tadr(n), self.cnt(n).min(if iso { 1023 } else { 64 }));
++        if !iso && !self.tx_at.contains(&(n as u8, at)) && self.tx_at.len() < 16 {
++            self.tx_at.push((n as u8, at));
++        }
+         let d = (0..len).map(|i| dma.dma_read8(at.wrapping_add(i as u32))).collect();
+         self.ep[n].tx_rdy = false;
+         self.intrtx |= 1 << n;
+@@ -670,6 +687,9 @@ impl Usb {
+             return Reply::Nak;
+         }
+         let at = self.radr(n);
++        if !self.rx_at.contains(&(n as u8, at)) && self.rx_at.len() < 16 {
++            self.rx_at.push((n as u8, at));
++        }
+         for (i, &b) in data.iter().enumerate() {
+             dma.dma_write8(at.wrapping_add(i as u32), b);
+         }
+@@ -721,6 +741,9 @@ impl Usb {
+ 
+     /// One millisecond on the bus. `pullup`: USB_IO_CON0 bit 6.
+     pub fn frame(&mut self, dma: &mut dyn Dma, pullup: bool) {
++        // FM1_IN_PER_MS: the host asks for MIDI packets this often in a frame (bulk: up to 19 on an idle bus)
++        self.sub += 1;
++        if self.sub % in_per_ms() != 0 { if self.stage_ready() { self.midi_in(dma); } return }
+         self.frames += 1;
+         let present = self.cable && pullup && self.con0() & 1 != 0;
+         if !present {
+@@ -952,6 +975,13 @@ impl Usb {
+                 self.log(|| format!("OUT {data:02x?}"));
+             }
+         }
++        self.midi_in(dma);
++    }
++    pub fn midi_eps(&self) -> (u8, u8) { (self.midi_out_ep, self.midi_in_ep) }
++    pub fn reg_at(&self, i: usize) -> u32 { self.regs[i] }
++    fn stage_ready(&self) -> bool { self.midi_in_ep != 0 }
++    fn midi_in(&mut self, dma: &mut dyn Dma) {
++        let addr = self.addr;
+         if self.midi_in_ep != 0 {
+             if let Reply::Data(d) = self.dev_in(dma, addr, (self.midi_in_ep & 0xf) as usize, false) {
+                 self.in_packets += 1;
