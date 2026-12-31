@@ -32,7 +32,8 @@ sealed interface Flow {
             return listOf(
                 Problem(Severity.WARN, "screen-patch",
                     "${intro}Crate will replace the firmware with ${target.title} ${live.version} plus live screen and restart your FM-1. " +
-                        "Tested in an emulator only. Back up sounds and songs first. They could be erased."),
+                        "Tested in an emulator only. Back up sounds and songs first. They could be erased." +
+                        if (live.losesMidi) " While you watch its screen, some notes it sends over MIDI can get lost." else ""),
                 Problem(Severity.WARN, "power", "Keep the FM-1 powered and the USB cable connected until it restarts. Allow about a minute.")
             ) + checks.filterNot {
                 it.severity != Severity.BLOCK && it.code in setOf("direct", "same-version", "leaving", "power")

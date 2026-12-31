@@ -61,13 +61,14 @@ The FM-1's display is 240 pixels wide and as big as a stamp. Connect it, open **
 while you play. **Fill the monitor** makes it as large as the monitor allows, on the desktop and on the web.
 
 Crate reads [fm1-base](https://github.com/tidelands/fm1-base)'s mirror and both versions of
-[FM-1 Big Screen](https://github.com/pfkellogg/fm1-mirror). Here's what was available on The Firmware Hub on 30 December 2026:
+[FM-1 Big Screen](https://github.com/pfkellogg/fm1-mirror). Here's what was available on The Firmware Hub on 31 December 2026:
 
-| Of 672 firmwares | | In Discover, filter by |
+| Of 684 firmwares | | In Discover, filter by |
 |---|---|---|
 | Send their screen as they are | 92 | *Live screen built in* |
 | Have a separate Big Screen version by Patrick F. Kellogg | 276 | *Has a Big Screen version*. The firmware's page links to it. |
-| Neither of the above | 304, plus M-VAVE's own V15 | |
+| Neither of the above | 316, plus M-VAVE's own V15 | |
+| Crate can add a live screen, see below | 358 of the last two rows | *Live screen patch available* |
 
 ### Add live screen (experimental)
 
@@ -75,8 +76,9 @@ Crate reads [fm1-base](https://github.com/tidelands/fm1-base)'s mirror and both 
 
 *[KMEN](https://github.com/oliverstej-ux/kmen-fm1) by spiralshawty, MPL-2.0. Recorded with a simulated FM-1; the picture is what the patched firmware sends in an emulator.*
 
-If **Show live screen** gets no picture, Crate can offer to patch the firmware so that it does send one. For now it does this for 20 releases,
-**KMEN** and **NACHTFAHRT** among them. The same patch fits most other firmwares, but Crate only offers it for releases that were checked one by one in an emulator.
+If **Show live screen** gets no picture, Crate can offer to patch the firmware so that it does send one. It does this for 358 firmwares,
+**KMEN** and **NACHTFAHRT** among them. Each of these releases was checked in an emulator: the picture is right, and without a viewer it looks and sounds the same as before.
+The patch belongs to one exact release, so after an update of a firmware it has to be checked again.
 Read the name and version in the warning. **Not now** leaves your FM-1 alone. **Patch & show live screen** installs the modified
 release in one write and opens the viewer after the FM-1 restarts. Turn a knob or change pages if part of the picture is missing:
 the patch sends what the FM-1 redraws.
@@ -86,8 +88,8 @@ Crate checks the original and patched files locally. The FM-1 reports a product 
 with the same code will also be replaced. Reinstall the original release without the patch to remove it.
 
 **Discover → Filters → Live screen patch available** lists the exact releases. You can also choose **Install → Add live screen**
-before installing one. Of the 20 releases tested in the emulator, 15 have distinct USB codes. For the other five (FMEL-1, FMini-1,
-Hortator, S1Vave and SLOOP), choose the firmware yourself in Discover. Twelve of the 20 also have a separate Big Screen version.
+before installing one. 20 of them share their USB code with another firmware. Crate can't tell those apart over USB,
+so choose the firmware yourself in Discover. While you watch the screen, 96 of them lose some of the MIDI notes they send themselves; Crate says so before it patches one.
 The patch is unavailable for stock V15 and untested releases.
 
 Live viewing and patching have been tested with simulated USB and firmware running in an emulator. Hardware testing is still needed.

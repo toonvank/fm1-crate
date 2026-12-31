@@ -1,5 +1,12 @@
 # Changelog
 
+## Next
+
+**A live screen for 358 firmwares instead of 20.** *Add live screen* now works with every release on The Firmware Hub that passed the same test in an emulator:
+the picture is right, and without a viewer the firmware looks and sounds as before. 96 of them lose some of the MIDI notes they send while you watch the screen, and
+Crate tells you before it patches one. Skiff, h1 and Radio To Drone are no longer offered, because they did not pass. A patch you already have stays recognised.
+Not yet tested on a real FM-1.
+
 ## 0.6.0 (31 December 2026)
 
 **Play a firmware by touching its screen.** On *Try it*, drag a dial or a fader, tap a step, a pad or a row. It works with every firmware, without a list: while you

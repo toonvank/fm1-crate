@@ -22,7 +22,7 @@ class ScreenPatchTest {
         val hashes = screenPatches.flatMap { listOf(it.original, it.result) }
         assertTrue(hashes.all { it.matches(Regex("[0-9a-f]{64}")) })
         assertEquals(hashes.size, hashes.toSet().size)
-        for (p in screenPatches) assertEquals(p, entry(p).screenPatch)
+        for (p in screenPatches) assertEquals(p.takeIf { it.offered }, entry(p).screenPatch)
         for (other in listOf(e.copy(id = "other"), e.copy(version = "2"), e.copy(product = "FM-1_236"),
             e.copy(sha256 = kmen.result), e.copy(sha256 = null), e.copy(chip = "old"), e.copy(sendsScreen = true),
             e.copy(linkOnly = true), e.copy(externalInstall = true), e.copy(repo = null), e.copy(devices = emptyList()))) assertNull(other.screenPatch)
@@ -44,12 +44,13 @@ class ScreenPatchTest {
         assertNull(quiet.offer(catalog, current.copy(open = true), record))
         assertNull(quiet.offer(catalog, Probe.Running(Identity("FM-1_197")), record))
         assertNull(quiet.offer(catalog, Probe.InUpdateMode(), record))
+        assertTrue(screenPatches.groupBy { it.product }.all { (code, l) -> l.distinctBy { it.entryId }.size == 1 || code in sharedProducts })
         // Even if only one of the firmwares using this code is in the catalogue.
         for (patch in screenPatches) {
             val id = Identity(patch.product)
             val single = catalog.copy(entries = listOf(entry(patch)))
             val offer = NoScreenData(ScreenSource(7, id, id.text)).offer(single, Probe.Running(id), null)
-            if (patch.entryId in setOf("sloop", "fmini", "hortator", "fmel", "s1vave")) assertNull(offer)
+            if (!patch.offered || patch.product in sharedProducts) assertNull(offer)
             else assertEquals(patch.entryId, offer?.entry?.id)
         }
     }
@@ -104,6 +105,21 @@ class ScreenPatchTest {
         delay(10)
         assertNull(installer.flow)
         assertEquals(0, unit.upgradeCount)
+    }
+
+    @Test fun aLineSaysWhatTheReleaseLosesAndWhetherItIsStillOffered() {
+        val line = "test 1 FM-1_236900 ${"a".repeat(64)} ${"b".repeat(64)} 92024 0:7f,4414:00ff"
+        val p = ScreenPatch.parse(line)
+        assertEquals(listOf("test", "1", "FM-1_236900", "a".repeat(64), "b".repeat(64)), listOf(p.entryId, p.version, p.product, p.original, p.result))
+        assertTrue(p.offered && !p.losesMidi)
+        assertTrue(ScreenPatch.parse("$line m").let { it.offered && it.losesMidi })
+        assertFalse(ScreenPatch.parse("$line x").offered)
+        assertFailsWith<IllegalArgumentException> { ScreenPatch.parse("$line y") }
+        // An FM-1 that has a withdrawn patch is still known by it.
+        for (w in screenPatches.filterNot { it.offered }) assertTrue(record.copy(sha256 = w.result).hasScreenPatch)
+        val live = Flow.Confirm(Target("KMEN", "kmen", kmen.version, "new", true, live = true), makePackage(kmen.product), emptyList(), null, short, p)
+        assertFalse("MIDI" in live.problems.first().message)
+        assertTrue("MIDI" in live.copy(patch = ScreenPatch.parse("$line m")).problems.first().message)
     }
 
     @Test fun checksBothHashesAndNeverMutatesAnOriginal() {

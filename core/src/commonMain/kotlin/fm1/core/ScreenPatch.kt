@@ -8,6 +8,10 @@ class ScreenPatch internal constructor(
     val entryId: String, val version: String, val product: String,
     val original: String, val result: String, private val senderAt: Int,
     private vararg val edits: Pair<Int, String>,
+    /** The picture takes the USB connection's time, and this firmware then drops notes of its own. */
+    val losesMidi: Boolean = false,
+    /** Not any more when a later test failed. It is still recognised on an FM-1 that has it. */
+    internal val offered: Boolean = true,
 ) {
     internal fun apply(pkg: FirmwarePackage): FirmwarePackage {
         if (pkg.sha256 != original || pkg.product != product || !pkg.ownLoader || Preflight.isStockProduct(product))
@@ -26,9 +30,21 @@ class ScreenPatch internal constructor(
             throw VerifyException("The live screen patch failed verification. Nothing was written.")
         return patched
     }
+
+    internal companion object {
+        /** A line of [screenPatchTable]. */
+        fun parse(line: String): ScreenPatch {
+            val f = line.split(' ')
+            require(f.size == 7 || f.size == 8 && f[7] in setOf("m", "x")) { line }
+            val edits = f[6].split(',').map { val (at, hex) = it.split(':'); at.toInt(16) to hex }
+            return ScreenPatch(f[0], f[1], f[2], f[3], f[4], f[5].toInt(16), *edits.toTypedArray(), losesMidi = f.getOrNull(7) == "m", offered = f.getOrNull(7) != "x")
+        }
+    }
 }
 
-private val originals = screenPatches.associateBy { it.original }
+internal val screenPatches = screenPatchTable.flatMap { it.trim().lines() }.map(ScreenPatch::parse)
+private val offered = screenPatches.filter { it.offered }
+private val originals = offered.associateBy { it.original }
 internal val patchedReleases = screenPatches.associateBy { it.result }
 
 val CatalogEntry.screenPatch: ScreenPatch? get() = originals[sha256]?.takeIf {
@@ -44,12 +60,9 @@ val InstallRecord.hasScreenPatch get() = sha256 in patchedReleases
 class ScreenSource internal constructor(val port: Int, val identity: Identity, val product: String)
 class ScreenOffer internal constructor(val entry: CatalogEntry, val source: ScreenSource)
 
-// These USB codes have been used by unrelated firmwares, even if a cached catalogue omits them.
-private val sharedProducts = setOf("FM-1_900", "FM-1_950", "FM-1_953")
-
 internal fun ScreenSource.release(catalog: Catalog?): CatalogEntry? {
     if (product in sharedProducts || !identity.canTryMirror || !Identities.matches(identity.text, product)) return null
-    if (screenPatches.count { it.product == product } != 1) return null
+    if (offered.filter { it.product == product }.distinctBy { it.entryId }.size != 1) return null
     val entry = catalog?.entries?.singleOrNull {
         it.product == product || product == identity.text && it.product != null && Identities.matches(product, it.product)
     } ?: return null
@@ -75,13 +88,13 @@ class NoScreenData internal constructor(private val source: ScreenSource?) : Ill
     }
 }
 
-internal fun Identity.mightHavePatch() = canTryMirror && screenPatches.any {
+internal fun Identity.mightHavePatch() = canTryMirror && offered.any {
     text == it.product || text.length == 8 && Identities.matches(text, it.product)
 }
 
 /** Older firmwares answer the plain question in full. fm1-base shortens it to three digits. */
 internal suspend fun screenProduct(link: SysexLink, id: Identity): String? {
-    if (id.text.length != 8 || screenPatches.none { id.text != it.product && Identities.matches(id.text, it.product) }) return id.text
+    if (id.text.length != 8 || offered.none { id.text != it.product && Identities.matches(id.text, it.product) }) return id.text
     val answer = identify(link, 350, full = true).identity ?: return null
     return answer.text.takeIf { it != id.text && Identities.matches(id.text, it) }
 }
