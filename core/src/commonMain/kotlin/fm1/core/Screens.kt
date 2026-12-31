@@ -27,6 +27,7 @@ fun screenHint(e: CatalogEntry?, current: InstallRecord? = null, lab: Boolean = 
     e?.screenSilent == true -> "${e.name} from the hub does not send its screen, and there is no Big Screen version of it. Discover has a filter for the ones that do: Live screen built in."
     current == null -> null
     // Said beforehand: otherwise nobody knows why Crate offers a patch for one firmware and not for another.
+    e?.noScreen != null -> "${e.name} can't get a live screen from Crate: ${e.noScreen}."
     e != null && lab && e.installable -> "Nobody has tried a live screen on ${e.name} yet. Crate can try to make one: install it once more, and choose Try it on the install screen."
     e != null -> "There is no live screen patch for ${e.name} yet. You only see its screen if the firmware sends it by itself."
     current.entryId != null -> null          // the list isn't there yet

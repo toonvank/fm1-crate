@@ -155,6 +155,14 @@ class ScreenPatchTest {
             // What is only in the app's own list was not in the newer one: known, not offered.
             assertTrue(PatchList.own.patches.all { it.result in patchedReleases })
             assertEquals(listOf("fresh"), screenPatches.filter { it.offered }.map { it.entryId })
+            // What was tried and did not pass comes with it, and why.
+            assertNull(screenRefusal("e".repeat(64)))
+            useScreenPatches(list(screenPatchesAt + 2, new, "no ${"e".repeat(64)} dropouts-watched", "no ${"f".repeat(64)} something-new"))
+            assertEquals("its sound would drop out while you watch", screenRefusal("e".repeat(64))); assertEquals("it did not pass Crate's test", screenRefusal("f".repeat(64)))
+            assertEquals("its sound would drop out while you watch", fresh.copy(sha256 = "e".repeat(64)).noScreen); assertNull(fresh.noScreen); assertNotNull(fresh.screenPatch)
+            assertTrue("can't get a live screen from Crate: its sound" in screenHint(fresh.copy(sha256 = "e".repeat(64)), record.copy(sha256 = "e".repeat(64)), lab = true)!!)
+            useScreenPatches(list(screenPatchesAt + 3, new, "no ${"e".repeat(63)} dropouts"))          // (broken: nothing changes)
+            assertNull(screenRefusal("e".repeat(64)))
             // An older list, a broken one, or one for another sender changes nothing.
             for (other in listOf(null, "", "404: Not Found", list(screenPatchesAt - 1, new, gone), list(screenPatchesAt + 1, new, "$gone y"), list(screenPatchesAt + 1, new, new),
                 list(screenPatchesAt + 1, new, gone).replace(sha256Hex(liveSender), "0".repeat(64)), list(screenPatchesAt + 1, new).dropLast(9))) {

@@ -68,9 +68,11 @@ fn watch(pkg: &[u8], new_chip: bool, w: &Work) -> Result<(Unit, See), String> {
     Ok((u, see))
 }
 
-/// Where its USB-MIDI packets are, out (to the FM-1) and in: seen on the bus while it answers and plays.
-fn usb(pkg: &[u8], new_chip: bool, w: &Work) -> Result<(u32, u32, bool), String> {
+/// Where its USB-MIDI packets are, out (to the FM-1) and in: seen on the bus while it answers and plays. And, as this is at its own speed, which limits
+/// it sets to where code may run: a firmware that has much to do does not get that far on the slow clock of `watch`.
+fn usb(pkg: &[u8], new_chip: bool, w: &Work) -> Result<(u32, u32, bool, Vec<u32>), String> {
     let mut u = Unit::at(pkg, new_chip, 240, true)?;
+    u.m.soc.see = Some(Default::default());
     let (mut up, mut asked) = (0, 0);
     while u.ms() < 13_000 {
         if u.run(10).is_err() { break; }
@@ -81,6 +83,7 @@ fn usb(pkg: &[u8], new_chip: bool, w: &Work) -> Result<(u32, u32, bool), String>
         // (a firmware with two buffers takes turns, so both were there long before)
         if u.ms() > up + if u.m.soc.usb.rx_at.is_empty() || u.m.soc.usb.tx_at.is_empty() { 9000 } else { 3000 } { break; }
     }
+    let limits: Vec<u32> = u.m.soc.see.take().map_or(Vec::new(), |s| s.limits.iter().map(|l| l.1).collect());
     let s = &u.m.soc.usb;
     let (o, i) = s.midi_eps();
     let ep = o & 15;
@@ -91,7 +94,7 @@ fn usb(pkg: &[u8], new_chip: bool, w: &Work) -> Result<(u32, u32, bool), String>
     let (Some(&first), Some(&last), Some(&to)) = (rx.first(), rx.last(), tx.last()) else { return Err("it does not answer over USB".into()) };
     let two = (last - first) / 4;
     if rx.len() > 2 || two > 127 || rx.iter().chain(&tx).any(|a| a & 3 != 0 || !RAM.contains(a)) { return Err("its USB packets are somewhere else".into()); }
-    Ok((first | two << 25, to, ep == 4))
+    Ok((first | two << 25, to, ep == 4, limits))
 }
 
 /// An instruction, or two that run together.
@@ -150,7 +153,7 @@ pub fn recipe(pkg: &[u8], new_chip: bool, size: usize, w: &Work) -> Result<Strin
         let usb = s.spawn(|| usb(pkg, new_chip, w));
         (watch(pkg, new_chip, w), usb.join().unwrap_or_else(|_| Err("the emulator failed".into())))
     });
-    let ((mut unit, see), (rx, tx, four)) = (seen?, usb?);
+    let ((mut unit, see), (rx, tx, four, fast)) = (seen?, usb?);
     if see.places.is_empty() { return Err("it paints in another way".into()); }
     let mut places = Vec::new();          // where the code runs less its place in the area, registers, how, from, start, to
     for (&pc, p) in &see.places {
@@ -185,6 +188,12 @@ pub fn recipe(pkg: &[u8], new_chip: bool, size: usize, w: &Work) -> Result<Strin
         let c = (pc - FLASH) as usize;
         let hit = (from.max(c.saturating_sub(200))..c).rev().find(|&i| x[i] >> 4 == 0xc && x[i + 1] == 0xff && u32_at(x, i + 2) == v as usize);
         match hit { Some(i) => { found.insert(v); limits.push(i + 2); } None => { missing.insert(v); } }
+    }
+    // One it only set at its own speed: nobody saw which instruction did, so the number must be in its code once.
+    for v in fast {
+        if !(FLASH as usize..end).contains(&(v as usize)) || found.contains(&v) { continue; }
+        let mut hits = (from..from + len - 6).filter(|&i| x[i] >> 4 == 0xc && x[i + 1] == 0xff && u32_at(x, i + 2) == v as usize);
+        match (hits.next(), hits.next()) { (Some(i), None) => { found.insert(v); limits.push(i + 2); } _ => { missing.insert(v); } }
     }
     if missing.difference(&found).next().is_some() { return Err("it limits where code may run".into()); }
     limits.sort_unstable(); limits.dedup();
@@ -273,91 +282,165 @@ fn play(u: &mut Unit, i: u64) {
     match i % 8 { 0 => u.act(Action::Key { id: k, down: true }), 3 => u.act(Action::Key { id: k, down: false }), 5 => u.act(Action::Enc { enc: (i / 8 % 7) as u8, clicks: 1 }), _ => {} }
 }
 fn same(a: &[u16], b: &[u16]) -> f64 { a.iter().zip(b).filter(|(x, y)| x == y).count() as f64 / a.len() as f64 }
+fn ours(m: &[u8]) -> bool { m.len() > 4 && m[..3] == ASK[..3] && matches!(m[3], b'W' | b'X') }
+/// As the numbers were written down where these rules were made.
+fn r4(v: f64) -> f64 { (v * 1e4).round() / 1e4 }
 
-/// Nobody watches. `looks`: its display at a number of moments, as one of them says little about a display that moves by itself.
-struct Alone { starved: u64, loud: f64, looks: Vec<Vec<u16>> }
-fn alone(pkg: &[u8], new_chip: bool, mhz: u64, w: &Work, from: u32, to: u32) -> Result<Alone, String> {
+/// One of the three that work at the same time: the slowest says how far it is.
+struct Part<'a> { w: &'a Work, all: &'a [AtomicU32; 3], me: usize }
+impl Part<'_> {
+    /// `n` of `of` in a step that goes `from`..`to`, in thousandths of this part.
+    fn at(&self, from: u32, to: u32, n: u64, of: u64) -> Result<(), String> {
+        self.all[self.me].fetch_max(from + ((to - from) as u64 * n.min(of) / of.max(1)) as u32, Ordering::Relaxed);
+        let least = self.all.iter().map(|a| a.load(Ordering::Relaxed)).min().unwrap_or(0);
+        self.w.done.fetch_max(400 + least * 6 / 10, Ordering::Relaxed);
+        if self.w.stop.load(Ordering::Relaxed) { Err("stopped".into()) } else { Ok(()) }
+    }
+}
+
+/// Nobody watches: how it sounds, and its display in the end. On a clock of `mhz`: a few MHz less is what a harmless change of timing does by itself.
+struct Alone { starved: u64, loud: f64, fb: Vec<u16> }
+fn alone(pkg: &[u8], new_chip: bool, mhz: u64, w: &Part, from: u32, to: u32) -> Result<Alone, String> {
     let mut u = Unit::at(pkg, new_chip, mhz, true)?;
-    let (mut e, mut n, mut looks) = (0f64, 0u64, Vec::new());
+    let (mut e, mut n) = (0f64, 0u64);
     for i in 0..110 {
         w.at(from, to, i, 110)?;
         if i > 40 { play(&mut u, i); }
         let end = u.ms() + 50;
         while u.ms() < end { u.m.run(4000)?; for s in u.m.soc.periph.audio.drain(..) { e += (s as f64) * (s as f64); n += 1; } }
-        if i > 30 && i % 6 == 0 || i == 109 { looks.push(u.fb().to_vec()); }
     }
-    Ok(Alone { starved: u.m.soc.refill.starved, loud: (e / n.max(1) as f64).sqrt(), looks })
+    Ok(Alone { starved: u.m.soc.refill.starved, loud: (e / n.max(1) as f64).sqrt().round(), fb: u.fb().to_vec() })
 }
 
-/// Somebody does. What it sent of its own meanwhile, and how often its sound had dropped out.
-struct Watched { starved: u64, notes: Vec<Vec<u8>>, view: Option<(View, HashSet<u64>, f64)>, transfers: u32, after: u64 }
-fn watched(pkg: &[u8], new_chip: bool, viewer: bool, w: &Work, from: u32, to: u32) -> Result<Watched, String> {
-    let mut u = Unit::at(pkg, new_chip, 240, true)?;
+/// The original while a viewer asks: its dropouts then, and the notes it sends, are its own.
+fn asked_plain(pkg: &[u8], new_chip: bool, mhz: u64, w: &Part, from: u32, to: u32) -> Result<(u64, Vec<Vec<u8>>), String> {
+    let mut u = Unit::at(pkg, new_chip, mhz, true)?;
     u.run(2000)?; u.take();
-    let mut view = viewer.then(|| View::new(u.fb()));
-    if viewer {
-        let mut see = Box::<See>::default();
-        see.pictures = Some(HashSet::from([picture_hash(u.fb())]));
-        u.m.soc.see = Some(see);
-    }
-    let (mut notes, mut asked) = (Vec::new(), 0);
-    let mut keep = |m: Vec<u8>| if m[0] < 0xF0 { notes.push(m) };
+    let mut own = Vec::new();
     for i in 0..150 {
         w.at(from, to, i, 150)?;
+        if i % 2 == 0 { u.send(&ASK); }
         if i > 4 && i < 126 { play(&mut u, i); }
-        for _ in 0..10 {
-            if u.ms() - asked >= if viewer { 300 } else { 100 } { asked = u.ms(); u.send(&ASK); }
-            u.run(5)?;
-            for m in u.take() { if !view.as_mut().is_some_and(|v| v.feed(&m)) { keep(m); } }
-        }
+        u.run(50)?;
+        own.extend(u.take().into_iter().filter(|m| m.first().is_some_and(|b| *b < 0xF0)));
     }
-    let starved = u.m.soc.refill.starved;
-    let see = u.m.soc.see.take();
-    let now = u.fb().to_vec();
-    // The viewer closes: Crate asks who it is.
-    let (gone, mut after) = (u.ms(), 0);
-    if viewer { u.send(&WHO); for i in 126..166 { play(&mut u, i); u.run(50)?; for m in u.take() { if m.starts_with(&ASK[..3]) { after = u.ms() - gone; } } } }
-    let transfers = see.as_ref().map_or(0, |s| s.transfers);
-    let view = view.map(|v| { let match_ = same(&now, &v.fb); (v, see.and_then(|s| s.pictures).unwrap_or_default(), match_) });
-    Ok(Watched { starved, notes, view, transfers, after })
+    Ok((u.m.soc.refill.starved, own))
 }
 
-/// Plays both. "" or the letters of core's ScreenPatch: m, notes it sends get lost while somebody watches; p, the picture comes in parts. Err: why not.
+/// The patched one with a viewer: the picture made from what it sends, beside its display.
+struct Watched { starved: u64, notes: Vec<Vec<u8>>, usb: bool, transfers: u32, msgs: u32, bad: u32, exact: f64, last: f64, matches: f64, more: f64, after: u64 }
+fn watched(pkg: &[u8], new_chip: bool, w: &Part, from: u32, to: u32) -> Result<Watched, String> {
+    let mut u = Unit::at(pkg, new_chip, 240, true)?;
+    u.run(2000)?; u.take();
+    let mut v = View::new(u.fb());
+    let mut see = Box::<See>::default();
+    see.pictures = Some(HashSet::new());
+    u.m.soc.see = Some(see);
+    let (mut notes, mut asked) = (Vec::new(), 0);
+    let mid = from + (to - from) * 2 / 5;
+    for i in 0..150 {
+        w.at(from, mid, i, 150)?;
+        if i > 4 && i < 126 { play(&mut u, i); }
+        for _ in 0..10 {
+            if u.ms() - asked >= 300 { asked = u.ms(); u.send(&ASK); }
+            u.run(5)?;
+            for m in u.take() { v.feed(&m); if !ours(&m) && m.first().is_some_and(|b| *b < 0xF0) { notes.push(m); } }
+        }
+    }
+    let usb = u.m.soc.usb.reg_at(0) & 0x18 == 0x18;
+    let starved = u.m.soc.refill.starved;
+    let see = u.m.soc.see.take().unwrap_or_default();
+    let shown = see.pictures.unwrap_or_default();
+    let right = |l: &[u64]| l.iter().filter(|h| shown.contains(h)).count() as f64 / l.len().max(1) as f64;
+    let (exact, last) = (right(&v.pictures), right(&v.pictures[v.pictures.len().saturating_sub(200)..]));
+    let matches = same(u.fb(), &v.fb);
+    let cover = |v: &View| v.cover.iter().filter(|c| **c).count() as f64 / PX as f64;
+    let mut more = cover(&v);
+    // The viewer closes: Crate asks who it is. How long does it go on sending?
+    let leave = |u: &mut Unit, word: bool, ms: u64| -> Result<u64, String> {
+        let (t0, mut last, mut i) = (u.ms(), 0, 126);
+        if word { u.send(&WHO); }
+        while u.ms() < t0 + ms && u.ms() < t0 + last + 3000 {
+            play(u, i); i += 1;
+            u.run(50)?;
+            for m in u.take() { if ours(&m) { last = u.ms() - t0; } }
+        }
+        Ok(last)
+    };
+    let after = leave(&mut u, true, 6000)?;
+    // One that repaints little: how much comes when every button is tried.
+    if more < 0.9 {
+        for i in 0..30 { if i % 6 == 0 { u.send(&ASK); } u.run(50)?; u.take(); }
+        leave(&mut u, false, 15_000)?;
+        v.next = 0;
+        for i in 0..720u64 {
+            w.at(mid, to, i, 720)?;
+            let k = (i / 8 % 41) as u8;
+            match i % 8 {
+                0 => u.act(Action::Key { id: k, down: true }), 2 => u.act(Action::Key { id: k, down: false }),
+                4 | 6 => u.act(Action::Enc { enc: (i / 8 % 7) as u8, clicks: if i % 32 < 16 { 1 } else { -1 } }), _ => {}
+            }
+            for _ in 0..5 {
+                if u.ms() - asked >= 300 { asked = u.ms(); u.send(&ASK); }
+                u.run(10)?;
+                for m in u.take() { v.feed(&m); }
+            }
+        }
+        more = cover(&v);
+    }
+    w.at(from, to, 1, 1)?;
+    Ok(Watched { starved, notes, usb, transfers: see.transfers, msgs: v.msgs, bad: v.bad, exact: r4(exact), last: r4(last), matches: r4(matches), more: r4(more), after })
+}
+
+/// Plays both, as every patch on Crate's list was tried (scripts/live-screen). "" or the letters of core's ScreenPatch: m, notes it sends get lost while
+/// somebody watches; p, the picture comes in parts. Err: why not.
 pub fn check(original: &[u8], patched: &[u8], new_chip: bool, w: &Work) -> Result<String, String> {
     let bad = |e: String| if e == "stopped" { e } else { format!("with a live screen it stops ({e})") };
-    std::thread::scope(|s| {
-        // two at a time: a phone has two fast cores at least
+    let all = [const { AtomicU32::new(0) }; 3];
+    let part = |me| Part { w, all: &all, me };
+    let (q, plain, p, live) = std::thread::scope(|s| {
+        // three at a time: the patched one takes longest, and has a thread to itself
         let first = s.spawn(|| -> Result<_, String> {
-            let a = alone(original, new_chip, 240, w, 400, 560)?;
-            let b = alone(original, new_chip, 238, w, 560, 720)?;
-            Ok((a, b, watched(original, new_chip, false, w, 720, 1000)?))
+            let w = part(0);
+            let a = alone(original, new_chip, 240, &w, 0, 270)?;
+            let b = alone(original, new_chip, 238, &w, 270, 540)?;
+            let r = (a, b, asked_plain(original, new_chip, 240, &w, 540, 1000)?);
+            w.at(0, 1000, 1, 1)?;
+            Ok(r)
         });
-        let second = s.spawn(|| -> Result<_, String> { Ok((alone(patched, new_chip, 240, w, 400, 620).map_err(bad)?, watched(patched, new_chip, true, w, 620, 1000).map_err(bad)?)) });
-        let (first, second) = (first.join().map_err(|_| "the emulator failed")?, second.join().map_err(|_| "with a live screen it stops")?);
+        let third = s.spawn(|| -> Result<_, String> {
+            let w = part(2);
+            let r = (alone(original, new_chip, 236, &w, 0, 500)?, alone(original, new_chip, 239, &w, 500, 1000)?);
+            w.at(0, 1000, 1, 1)?;
+            Ok(r)
+        });
+        let second = { let w = part(1); alone(patched, new_chip, 240, &w, 0, 250).and_then(|p| Ok((p, watched(patched, new_chip, &w, 250, 1000)?))).map_err(bad) };
+        let (first, third) = (first.join().map_err(|_| "the emulator failed")?, third.join().map_err(|_| "the emulator failed")?);
         let (p, live) = second?;
-        let (a, b, plain) = first?;
-        // ---- nothing the firmware does by itself may be different
-        if p.starved > a.starved.max(b.starved) { return Err("its sound would drop out".into()); }
-        if live.starved > plain.starved + 17 { return Err("its sound would drop out while you watch".into()); }
-        let alike = |x: &Alone, y: &Alone| -> Vec<f64> { x.looks.iter().zip(&y.looks).map(|(x, y)| same(x, y)).collect() };
-        let mean = |v: Vec<f64>| v.iter().sum::<f64>() / v.len().max(1) as f64;
-        let nearest = alike(&a, &p).into_iter().zip(alike(&b, &p)).map(|(x, y)| x.max(y)).collect();
-        let (own, with) = (mean(alike(&a, &b)), mean(nearest));
-        if std::env::var_os("SCREEN_TALK").is_some() { eprintln!("own {own:.4} with {with:.4} loud {:.0} {:.0} {:.0}", a.loud, b.loud, p.loud); }
-        if with < (own - 0.05).min(0.95) { return Err("its own screen would differ".into()); }
-        let (lo, hi) = (a.loud.min(b.loud), a.loud.max(b.loud));
-        let slack = |v: f64| (0.15 * v).max(1.5 * (hi - lo)).max(3.0);
-        if p.loud < lo - slack(lo) || p.loud > hi + slack(hi) { return Err("its sound would differ".into()); }
-        // ---- and the picture must be right
-        let (v, shown, now) = live.view.ok_or("no picture")?;
-        if live.transfers == 0 { return Err("it painted nothing while it was tested".into()); }
-        if v.msgs == 0 || v.pictures.is_empty() { return Err("no picture came".into()); }
-        let right = |l: &[u64]| l.iter().filter(|h| shown.contains(h)).count() as f64 / l.len().max(1) as f64;
-        let last = &v.pictures[v.pictures.len().saturating_sub(200)..];
-        if v.bad > 0 || right(&v.pictures) < 0.99 && !(right(last) >= 0.99 && now >= 0.98) { return Err("the picture would not be right".into()); }
-        let seen = v.cover.iter().filter(|c| **c).count() as f64 / PX as f64;
-        if seen < 0.2 { return Err("it paints too little to see".into()); }
-        if live.after >= 1500 { return Err("it goes on sending after you stop watching".into()); }
-        Ok(format!("{}{}", if live.notes != plain.notes { "m" } else { "" }, if seen < 0.8 { "p" } else { "" }))
-    })
+        let ((a, b, plain), (c, d)) = (first?, third?);
+        Ok::<_, String>(([a, b, c, d], plain, p, live))
+    })?;
+    if std::env::var_os("SCREEN_TALK").is_some() {
+        eprintln!("starved {:?} {} live {} {} loud {:?} {} usb {} transfers {} msgs {} bad {} exact {} last {} match {} more {} after {}", q.iter().map(|c| c.starved).collect::<Vec<_>>(), p.starved, plain.0, live.starved,
+            q.iter().map(|c| c.loud).collect::<Vec<_>>(), p.loud, live.usb, live.transfers, live.msgs, live.bad, live.exact, live.last, live.matches, live.more, live.after);
+    }
+    // ---- nothing the firmware does by itself may be different
+    if !live.usb { return Err("it would switch its USB port off".into()); }
+    if p.starved > q.iter().map(|c| c.starved).max().unwrap_or(0) { return Err("its sound would drop out".into()); }
+    if live.starved > plain.0 + 17 { return Err("its sound would drop out while you watch".into()); }
+    let steady = q[1..].iter().map(|c| same(&q[0].fb, &c.fb)).fold(1.0, f64::min);
+    let with = q.iter().map(|c| same(&c.fb, &p.fb)).fold(0.0, f64::max);
+    if r4(with) < (r4(steady) - 0.05).min(0.95) { return Err("its own screen would differ".into()); }
+    let (lo, hi) = (q.iter().map(|c| c.loud).fold(f64::MAX, f64::min), q.iter().map(|c| c.loud).fold(0.0, f64::max));
+    let slack = |v: f64| (0.15 * v).max(1.5 * (hi - lo)).max(3.0);
+    if p.loud < lo - slack(lo) || p.loud > hi + slack(hi) { return Err("its sound would differ".into()); }
+    // ---- and the picture must be right
+    if live.transfers == 0 { return Err("it painted nothing while it was tested".into()); }
+    if live.msgs == 0 { return Err("no picture came".into()); }
+    if live.more < 0.5 { return Err("less than half of its screen would be seen".into()); }
+    if live.bad > 0 || live.exact < 0.99 && !(live.last >= 0.99 && live.matches >= 0.98) { return Err("the picture would not be right".into()); }
+    if live.after >= 1500 { return Err("it goes on sending after you stop watching".into()); }
+    // Notes that the original sends the same on another clock, and with a viewer not: those get lost.
+    let lost = live.notes != plain.1 && asked_plain(original, new_chip, 238, &part(0), 0, 1000)?.1 == plain.1;
+    Ok(format!("{}{}", if lost { "m" } else { "" }, if live.more < 0.8 { "p" } else { "" }))
 }

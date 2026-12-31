@@ -14,7 +14,7 @@ says whether the firmware on it can get a live screen, and if not, why.
 **Any other firmware: Crate tries to make one itself.** A file of your own, or a release that came out today, has no patch on the list. On Android, *Try it* on the
 install screen works out where the live screen goes and then plays the patched firmware next to the original in Crate's emulator, on your phone, in about half a
 minute. You get the switch only if it is as good as the original. If not, Crate says why and installs it as it is. Nothing is sent to the FM-1 before you press
-Install, and such a patch is marked as checked on your phone only.
+Install, and such a patch is marked as checked on your phone only. For 31 releases that were tried before and did not pass, COLD NEON among them, Crate says why at once.
 
 **Leave M-VAVE's FM1 Open without M-VAVE's page.** FM1 Open and the 16 firmwares built on it only make way for the official V15. Crate now asks for that the way
 M-VAVE's own page does, installs V15, puts V15's own sounds back, and then installs the firmware you picked. Tested with real FM1 Open firmwares in the emulator

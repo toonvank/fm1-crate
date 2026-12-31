@@ -915,7 +915,7 @@ index 14f4817..9f1f21b 100644
  mod part_tests {
      use super::FlashPart;
 diff --git a/crates/fm1-soc/src/usb.rs b/crates/fm1-soc/src/usb.rs
-index 37c1447..90e06fe 100644
+index 37c1447..83a3183 100644
 --- a/crates/fm1-soc/src/usb.rs
 +++ b/crates/fm1-soc/src/usb.rs
 @@ -253,6 +253,9 @@ pub struct Usb {
@@ -980,7 +980,7 @@ index 37c1447..90e06fe 100644
          self.frames += 1;
          let present = self.cable && pullup && self.con0() & 1 != 0;
          if !present {
-@@ -952,6 +970,14 @@ impl Usb {
+@@ -952,6 +970,16 @@ impl Usb {
                  self.log(|| format!("OUT {data:02x?}"));
              }
          }
@@ -989,13 +989,15 @@ index 37c1447..90e06fe 100644
 +
 +    /// The endpoints of USB-MIDI, out and in; 0: none (yet).
 +    pub fn midi_eps(&self) -> (u8, u8) { (self.midi_out_ep, self.midi_in_ep) }
++    /// One of the controller's registers as the firmware left it: 0 says whether the port is switched on.
++    pub fn reg_at(&self, i: usize) -> u32 { self.regs[i] }
 +
 +    fn midi_in(&mut self, dma: &mut dyn Dma) {
 +        let addr = self.addr;
          if self.midi_in_ep != 0 {
              if let Reply::Data(d) = self.dev_in(dma, addr, (self.midi_in_ep & 0xf) as usize, false) {
                  self.in_packets += 1;
-@@ -1141,6 +1167,19 @@ pub fn midi_from_packet(p: &[u8; 4], sysex: &mut Vec<u8>, out: &mut Vec<Vec<u8>>
+@@ -1141,6 +1169,19 @@ pub fn midi_from_packet(p: &[u8; 4], sysex: &mut Vec<u8>, out: &mut Vec<Vec<u8>>
      out.push(p[1..1 + n].to_vec());
  }
  

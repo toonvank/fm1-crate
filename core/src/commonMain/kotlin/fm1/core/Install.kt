@@ -192,8 +192,10 @@ class Installer(private val scope: CoroutineScope, val transport: Transport, pri
                 } else null
                 ensureActive()
                 val before = if (source == null && !resuming && t.entryId != null) wanted + host.patchesOf(t.entryId) else emptySet()
-                val canMake = can && source == null && host.lab != null && available.isEmpty() && !Preflight.isStockProduct(pkg.product) && !Preflight.blocked(notes)
-                val ready = before.fold(Flow.Confirm(t, pkg, notes, stock, id, available, portId, product, canMake)) { f, k -> f.toggled(k) }
+                // One that was tried before the app was made, and did not pass: the test here is the same one.
+                val refusal = screenRefusal(pkg.sha256).takeIf { can && source == null && available.isEmpty() }
+                val canMake = can && source == null && host.lab != null && available.isEmpty() && refusal == null && !Preflight.isStockProduct(pkg.product) && !Preflight.blocked(notes)
+                val ready = before.fold(Flow.Confirm(t, pkg, notes, stock, id, available, portId, product, canMake, refusal)) { f, k -> f.toggled(k) }
                 // A viewer has already confirmed this specific release. Never fall through to a normal install.
                 if (source == null || Preflight.blocked(notes)) flow = ready else install(ready)
             } catch (e: CancellationException) { throw e

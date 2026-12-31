@@ -56,21 +56,31 @@ class ScreenPatch internal constructor(
 }
 
 /** Every patch we know of. [at]: when the list was made, YYYYMMDDhhmm. [shared]: USB codes that several firmwares use. */
-internal class PatchList(val at: Long, val patches: List<ScreenPatch>, val shared: Set<String>) {
+internal class PatchList(val at: Long, val patches: List<ScreenPatch>, val shared: Set<String>,
+    /** Releases that were tried and did not pass, and a word for why: [refusalText]. */
+    val refused: Map<String, String> = emptyMap()) {
     val offered = patches.filter { it.offered }
     /** By the entry too: the hub lists some files twice. */
     val originals = offered.associateBy { it.entryId to it.original }
     val releases = patches.associateBy { it.result }
 
     companion object {
-        val own = PatchList(screenPatchesAt, screenPatchTable.flatMap { it.trim().lines() }.map(ScreenPatch::parse), sharedProducts)
+        /** "no", the package's SHA-256, a word. */
+        fun refusals(lines: List<String>) = lines.associate { l ->
+            val f = l.split(' ')
+            require(f.size == 3 && f[0] == "no" && Regex("[0-9a-f]{64}").matches(f[1]) && Regex("[a-z-]+").matches(f[2])) { l }
+            f[1] to f[2]
+        }
+        val own = PatchList(screenPatchesAt, screenPatchTable.flatMap { it.trim().lines() }.map(ScreenPatch::parse), sharedProducts,
+            refusals(screenRefusals.trim().lines().filter { it.isNotEmpty() }))
         private val head = "crate-live-screen 1 ${sha256Hex(liveSender)} "
 
         /** The text of [PATCHES_URL]. Null when it is broken, or made for another sender than this app's: half a list is no use. */
         fun parse(text: String): PatchList? = runCatching {
             val lines = text.trimEnd().lines()
             require(lines.size > 2 && lines[0].startsWith(head) && lines[1].startsWith("shared "))
-            val list = PatchList(lines[0].removePrefix(head).toLong(), lines.drop(2).map(ScreenPatch::parse), lines[1].split(' ').drop(1).toSet())
+            val (no, yes) = lines.drop(2).partition { it.startsWith("no ") }
+            val list = PatchList(lines[0].removePrefix(head).toLong(), yes.map(ScreenPatch::parse), lines[1].split(' ').drop(1).toSet(), refusals(no))
             require(list.offered.distinctBy { it.entryId to it.original }.size == list.offered.size && list.releases.size == list.patches.distinctBy { it.result }.size && list.originals.values.groupBy { it.original }.values.all { l -> l.distinctBy { it.result }.size == 1 })
             list
         }.getOrNull()
@@ -89,7 +99,7 @@ const val PATCHES_URL = "https://raw.githubusercontent.com/toonvank/fm1-crate/HE
 fun useScreenPatches(text: String?) {
     val own = PatchList.own
     val list = text?.let(PatchList::parse)?.takeIf { it.at > own.at }
-    known = if (list == null) own else PatchList(list.at, list.patches + own.patches.filter { it.result !in list.releases }.map { it.known() }, list.shared + own.shared)
+    known = if (list == null) own else PatchList(list.at, list.patches + own.patches.filter { it.result !in list.releases }.map { it.known() }, list.shared + own.shared, list.refused)
 }
 
 internal val screenPatches get() = known.patches
@@ -99,6 +109,16 @@ val CatalogEntry.screenPatch: ScreenPatch? get() = known.originals[id to sha256]
     it.product == product && it.version == version &&
         "m-vave-fm-1" in devices && installable && !sendsScreen
 }
+
+/** The same words as the emulator's own test has (emu/src/screen.rs), which tries what is not on the list. */
+private val refusalText = mapOf("stops" to "with a live screen it stops", "usb" to "it would switch its USB port off", "dropouts" to "its sound would drop out",
+    "dropouts-watched" to "its sound would drop out while you watch", "screen" to "its own screen would differ", "sound" to "its sound would differ",
+    "nothing" to "it painted nothing while it was tested", "silent" to "no picture came", "little" to "less than half of its screen would be seen",
+    "wrong" to "the picture would not be right", "goes-on" to "it goes on sending after you stop watching")
+
+/** Why this package gets no live screen, if it was tried already: to go after "No live screen for this one: ". */
+fun screenRefusal(sha256: String?): String? = known.refused[sha256]?.let { refusalText[it] ?: "it did not pass Crate's test" }
+val CatalogEntry.noScreen: String? get() = if (screenPatch == null && installable) screenRefusal(sha256) else null
 
 private val InstallRecord.liveScreen get() = patchesIn(sha256).firstNotNullOfOrNull { it as? ScreenPatch }
 val InstallRecord.hasScreenPatch get() = liveScreen?.sends == true
