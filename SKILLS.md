@@ -34,7 +34,8 @@ description: Work on FM-1 Crate, the Android, desktop and web app that browses, 
 
 - Check catalogue downloads against their SHA-256. "Back to official" accepts one pinned hash. Live screen patches require both pinned hashes.
 - A custom firmware with `FELUCCA-LOADER-1` can go on directly. For other custom targets, or if direct staging is refused, go via verified V15.
-  A live screen patch only gets one direct attempt. FM1 Open (`FMC1` reply to `0x31`) needs M-VAVE's Workbench.
+  A live screen patch only gets one direct attempt. FM1 Open (`FMC1` reply to `0x31`) only makes way for the official V15: Crate asks for that as
+  M-VAVE's page does, installs V15, puts V15's sounds back, then installs what was picked. Not yet tried on a real FM-1.
 - An install runs in `AppScope`, with a foreground service and a wake lock. Leaving a screen must not stop it.
 - History records only what the unit itself reported after the write.
 - Only one user of the MIDI port at a time. Do not probe while a write runs.
@@ -75,9 +76,20 @@ Never send remote-control messages. Check identity and use `Installer.inspect` t
 
 - Only a silent viewer with a distinct product code may suggest a patch. Recheck the port, the product (including the full `0x11 [1]` reply
   for shortened codes) and the catalogue release before writing. Never guess from installation history or interrupt recording for a prompt.
-- The FM-1 reports a product code. Crate patches a checked copy of the named release locally. `ScreenPatchData.kt` holds the sender and small
-  changes for exact releases. A new version needs its own tests: identity, screen pixels, stopping, MIDI, audio and staging in both directions.
-  Rebuild the sender with `bash scripts/live-screen/build.sh live.bin`. Pass only emulator-tested pairs to `scripts/live-screen/generate.py`.
+- The FM-1 reports a product code. Crate patches a checked copy of the named release locally, and installs it only when the result has the hash
+  that was tested. A patch is a `FirmwarePatch` (`Patches.kt`), an option on the install screen: `Flow.Confirm.options`, `Installer.toggle(kind)`.
+  Another kind of patch goes there too.
+- **The list.** `ScreenPatchData.kt` has the sender and a line for each tested release: both hashes and where the sender goes, no code of the firmware.
+  `live-screen/patches.txt` is the same list online (`PATCHES_URL`), so that a release of today needs no new app. `no <hash> <word>` lines are
+  releases that were tried and can't have one: Crate says why (`refusalText`) instead of offering to try.
+- **Making the list** is one command: `python3 -I scripts/live-screen/lab/update.py`, after `bash scripts/live-screen/lab/setup.sh` once. It fetches the
+  hub's list and what is new on it, finds where each firmware paints and has its USB packets, patches it (`inject.py`), plays the patched one beside
+  the original in the emulator (`first.py` has the rules; `second.py` for firmwares that never play the same twice) and writes both files.
+  Nothing is committed or pushed. The lab is outside the repository, because it fills with other people's firmwares.
+  Rebuild the sender with `bash scripts/live-screen/build.sh live.bin`: another sender means every patch is made and tested again.
+- **Try it** (`ScreenLab`, Android only): for a firmware that is not on the list, `emu/src/screen.rs` does the same on the phone: `recipe`, then
+  `check`, which is `first.py`'s rules again and must never be more lenient. Such a patch is marked as checked on that device only.
+- Two that can't have one, and why, so that nobody tries the same again: `lab/inject.py` at "no room" (JIANT FM), `lab/first.py` at the dropouts (COLD NEON).
 - Keep the original, boot area, product markers and loader intact. Record the patched hash, compare updates by `releaseSha`, and resume
   using the same cached bytes. Direct switching and live screen patches still need a hardware test.
 
