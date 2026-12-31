@@ -162,6 +162,9 @@ def main(src,dst,info,stub):
         at_stub=(a0+an+15)&~15; grow=(at_stub-a0-an+size+31)&~31
         cfg=u32(X,blk+8); end=blk+cfg
         if name(X[blk:blk+32]) not in ('cfg','EXT_RESERVED'): raise No('no cfg after the area')
+        # (No room, as in JIANT FM: a block more for the application, with its storage (VM) beginning a block later, runs and shows its screen. But the
+        # update loaders of 2026 that such firmwares bring write the flash up to 0x93000 whatever the package's length, so the block never arrives.
+        # Tried 2026-12-31. What would do: 1.2 kB left free at the end of app.bin, by whoever builds the firmware.)
         if area+end+grow>len(fl) or any(b!=0xff for b in fl[area+end:area+end+grow]): raise No('no room')
         X[a0+an+grow:end+grow]=X[a0+an:end]; X[a0+an:a0+an+grow]=b'\xff'*grow
         for o,nm in heads:

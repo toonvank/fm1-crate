@@ -18,6 +18,8 @@ def harm(r):
         return 'takes its USB port away from the computer'
     if r['starved'][2] > max(r['starved'][:2]):
         return 'more sound dropouts, even unwatched'
+    # (COLD NEON, the only one of 652. It paints 500 times a second and has no time to spare: a sender that sent no pixels at all, only asked the USB
+    # controller each time whether a viewer is there, still cost it 325 halves of sound in the test. Sending in slices does not help. 2026-12-31)
     if r['starved_live'][1] - r['starved_live'][0] > 17:
         return 'more than 1% sound dropouts while watched'
     if r['screen'] < min(r['screen_ctl'] - .05, .95):
