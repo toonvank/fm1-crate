@@ -53,6 +53,13 @@ class CatalogTest {
         assertEquals(listOf(true, false, true, false, false, true), hints.map { it == null })
         assertTrue("Big Screen version does" in hints[1]!!); assertTrue("no Big Screen version" in hints[4]!!)
         assertTrue(few.withScreens(null).entries.all { screenHint(it) == null })
+        // With a firmware on the FM-1 it always says whether Crate can add a live screen, so that nobody has to guess why it asks for one and not for another.
+        fun on(id: String?, name: String, sha: String) = InstallRecord(id, name, null, "FM-1_4242", sha, 1)
+        assertNull(screenHint(shown[0], on("dinghy", "Dinghy", "a")))
+        assertTrue("no live screen patch for" in screenHint(shown[5], on("stranger", "Stranger", "a"))!!)
+        assertTrue("My own is not on The Firmware Hub" in screenHint(null, on(null, "My own", "a"))!!)
+        assertTrue("can't tell which" in screenHint(null, on(null, "Unknown firmware (FM-1_4242)", ""))!!)
+        assertNull(screenHint(null, on("stranger", "Stranger", "a")))
         assertEquals(listOf("dinghy", "has"), Filter(traits = setOf(Trait.LIVE_SCREEN)).apply(shown, Library(), "").map { it.id })
         assertEquals(listOf("a b", "older"), Filter(traits = setOf(Trait.BIG_SCREEN)).apply(shown, Library(), "").map { it.id })
 

@@ -38,6 +38,8 @@ fun UsbScreen(id: Identity, recording: () -> Boolean) = key(id) {
                 else -> "Asking the FM-1 for its screen…"
             })
         }
+        val add = addsScreenTo(entry, current)
+        if (!watching && add != null) Btn("Add live screen", "tv") { if (recording()) error = "Finish your recording first." else Crate.install(add, setOf(PatchKind.LIVE_SCREEN)) }
         if (!watching && build != null) Link(build.bigScreenPage, "Big Screen version of ${build.name}", "btn")
         if (watching) {
             val canvas = remember { (document.createElement("canvas") as HTMLCanvasElement).apply { width = LCD_SIDE; height = LCD_SIDE } }

@@ -52,7 +52,7 @@ class PatchesTest {
     }
 
     /** A firmware and its live screen, small, with a list that has them. */
-    private suspend fun TestScope.installing(refuses: Boolean, inLoader: Boolean, history: MutableList<InstallRecord>): Pair<Flow?, Int> {
+    private suspend fun TestScope.installing(refuses: Boolean, inLoader: Boolean, history: MutableList<InstallRecord>, button: Boolean = false): Pair<Flow?, Int> {
         val fx = LayoutFixture; val pkg = fx.build("FM-1_4711", 0x900)
         val place = "${fx.place.toString(16)}.${fx.place.toString(16)}.${(fx.place + 8).toString(16)}.45.0"
         val recipe = "${fx.senderAt.toString(16)} - $place 1c1a810.1c1a7d0".split(' ')
@@ -69,13 +69,15 @@ class PatchesTest {
             override suspend fun stock(): ByteArray { stock++; error("V15 is asked for") }
             override fun expect(pkg: FirmwarePackage) = unit.useImage(pkg)
             override fun installed(r: InstallRecord) { history += r }
-            override fun patchesOf(entryId: String) = setOf(PatchKind.LIVE_SCREEN)
+            override fun patchesOf(entryId: String) = if (button) emptySet() else setOf(PatchKind.LIVE_SCREEN)
         }
         val installer = Installer(backgroundScope, unit, InstallJournal({ 1L }, { saved }) { saved = it }, host, { Catalog("", "", listOf(e), null) }, { null }, { 2L })
-        installer.prepare(Target(e.name, e.id, e.version, e.chip, true)) { pkg.raw }
+        fun had(sha: String) = InstallRecord(e.id, e.name, e.version, e.product!!, sha, 1)
+        assertEquals(e, addsScreenTo(e, had(pkg.sha256))); assertEquals(e, addsScreenTo(e, had(""))); assertNull(addsScreenTo(e, had(result))); assertNull(addsScreenTo(null, null))
+        installer.prepare(Target(e.name, e.id, e.version, e.chip, true, if (button) setOf(PatchKind.LIVE_SCREEN) else emptySet())) { pkg.raw }
         while (installer.busy) delay(50)
         val ask = assertIs<Flow.Confirm>(installer.flow, installer.flow.toString())
-        assertEquals(listOf(PatchOption(PatchKind.LIVE_SCREEN, on = true, free = true)), ask.options)          // as it was the last time
+        assertEquals(listOf(PatchOption(PatchKind.LIVE_SCREEN, on = true, free = true)), ask.options)          // as it was the last time, or by the button Add live screen
         assertFalse(Preflight.blocked(ask.problems), ask.problems.toString())
         installer.confirm()
         while (installer.busy) delay(100)
@@ -91,6 +93,7 @@ class PatchesTest {
                 assertTrue(assertIs<UpdateResult.Success>(assertIs<Flow.Finished>(end, end.toString()).result).verified)
                 assertEquals(0 to 1, stock to history.size)
             }
+            assertEquals(0, installing(false, false, ArrayList(), button = true).second)
             // A firmware that refuses it directly: by way of the official V15, as without a patch.
             assertEquals(1, installing(true, false, ArrayList()).second)
         } finally { useScreenPatches(null) }

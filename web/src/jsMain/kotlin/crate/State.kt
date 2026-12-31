@@ -251,7 +251,7 @@ object Crate {
         check(claim()) { "Crate is busy with the FM-1 in another tab" }
         start()
     }
-    fun install(e: CatalogEntry) = prepare { installer.prepare(Target(e.name, e.id, e.version, e.chip, true)) { fetch(e) } }
+    fun install(e: CatalogEntry, with: Set<PatchKind> = emptySet()) = prepare { installer.prepare(Target(e.name, e.id, e.version, e.chip, true, with)) { fetch(e) } }
     fun offerScreen(offer: ScreenOffer) = prepare {
         if (route.page == "unit" && flow == null && !probing) installer.prepareScreen(offer) { fetch(offer.entry) }
         else if (flow == null) { release?.invoke(); release = null }

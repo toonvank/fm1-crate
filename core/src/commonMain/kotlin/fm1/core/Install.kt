@@ -122,8 +122,8 @@ class Installer(private val scope: CoroutineScope, val transport: Transport, pri
     val busy get() = flow is Flow.Running || flow is Flow.Preparing
     fun dismiss() { if (flow !is Flow.Running) { job?.cancel(); flow = null } }
 
-    /** Check everything and ask. Nothing is written before [confirm]. */
-    fun prepare(t: Target, get: suspend ((Long, Long?) -> Unit) -> ByteArray) = prepare(t.copy(patches = emptySet(), fromViewer = false), null, false, get)
+    /** Check everything and ask, with the switches of [Target.patches] on. Nothing is written before [confirm]. */
+    fun prepare(t: Target, get: suspend ((Long, Long?) -> Unit) -> ByteArray) = prepare(t.copy(patches = emptySet(), fromViewer = false), null, false, t.patches, get)
 
     /** The viewer calls this only after giving up its MIDI port. A prompt is never permission to write. */
     fun prepareScreen(offer: ScreenOffer, get: suspend ((Long, Long?) -> Unit) -> ByteArray) {
@@ -141,7 +141,7 @@ class Installer(private val scope: CoroutineScope, val transport: Transport, pri
         }
     }
 
-    private fun prepare(t: Target, source: ScreenSource?, resuming: Boolean, get: suspend ((Long, Long?) -> Unit) -> ByteArray) {
+    private fun prepare(t: Target, source: ScreenSource?, resuming: Boolean, wanted: Set<PatchKind> = emptySet(), get: suspend ((Long, Long?) -> Unit) -> ByteArray) {
         if (flow is Flow.Running) return
         job?.cancel()
         flow = Flow.Preparing(t, "Getting the firmware", null)
@@ -185,7 +185,7 @@ class Installer(private val scope: CoroutineScope, val transport: Transport, pri
                     stockPackage()
                 } else null
                 ensureActive()
-                val before = if (source == null && !resuming && t.entryId != null) host.patchesOf(t.entryId) else emptySet()
+                val before = if (source == null && !resuming && t.entryId != null) wanted + host.patchesOf(t.entryId) else emptySet()
                 val ready = before.fold(Flow.Confirm(t, pkg, notes, stock, id, available, portId, product)) { f, k -> f.toggled(k) }
                 // A viewer has already confirmed this specific release. Never fall through to a normal install.
                 if (source == null || Preflight.blocked(notes)) flow = ready else install(ready)
@@ -208,7 +208,7 @@ class Installer(private val scope: CoroutineScope, val transport: Transport, pri
     fun confirm() {
         val f = flow as? Flow.Prompt ?: return
         if (Preflight.blocked(f.problems)) return
-        if (f is Flow.ScreenPrompt) return prepare(f.target, f.source, false, f.fetch)
+        if (f is Flow.ScreenPrompt) return prepare(f.target, f.source, false, get = f.fetch)
         if (f is Flow.Confirm) install(f)
     }
 

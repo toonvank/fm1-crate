@@ -75,6 +75,8 @@ fun UsbScreen(vm: CrateViewModel, id: Identity) = key(id) {
             }
         } else {
             Text(error ?: expect ?: "See your FM-1's display here. Many custom firmwares send it, but not all.", style = MaterialTheme.typography.bodyMedium)
+            val add = addsScreenTo(entry, current)
+            if (add != null) Button({ if (vm.recorder != null || vm.savingRecording) error = "Finish your recording first." else vm.install(add, setOf(PatchKind.LIVE_SCREEN)) }) { Text("Add live screen") }
             if (build != null) TextButton({ c.web(build.bigScreenPage) }) { Text("Big Screen version of ${build.name}") }
         }
     }

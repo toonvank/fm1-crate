@@ -99,6 +99,12 @@ val InstallRecord.hasScreenPatch get() = liveScreen?.sends == true
 /** One of the first patches, which don't work: the firmware is fine, its screen needs the patch again. */
 val InstallRecord.hasDeadScreenPatch get() = liveScreen?.sends == false
 
+/**
+ * The release to install for a live screen on what is on the FM-1 now, for a button that is always there: whether Crate asks by itself depends on what
+ * the firmware answers. Null when it has one, or when there is no patch.
+ */
+fun addsScreenTo(e: CatalogEntry?, current: InstallRecord?): CatalogEntry? = e?.takeIf { it.screenPatch != null && current?.hasScreenPatch != true }
+
 /** The actual port and both identity replies from the failed viewing session. */
 class ScreenSource internal constructor(val port: Int, val identity: Identity, val product: String)
 class ScreenOffer internal constructor(val entry: CatalogEntry, val source: ScreenSource)
@@ -139,6 +145,7 @@ internal fun Identity.mightHavePatch() = canTryMirror && known.offered.any {
 /** Older firmwares answer the plain question in full. fm1-base shortens it to three digits. */
 internal suspend fun screenProduct(link: SysexLink, id: Identity): String? {
     if (id.text.length != 8 || known.offered.none { id.text != it.product && Identities.matches(id.text, it.product) }) return id.text
-    val answer = identify(link, 350, full = true).identity ?: return null
+    // A synth that is busy playing or painting takes its time. Without this answer Crate can't offer the patch.
+    val answer = identify(link, 700, full = true, tries = 3).identity ?: return null
     return answer.text.takeIf { it != id.text && Identities.matches(id.text, it) }
 }

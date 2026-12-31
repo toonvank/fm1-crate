@@ -325,9 +325,9 @@ class CrateViewModel(private val app: Application) : AndroidViewModel(app) {
         return lib.current?.takeIf { Identities.matches(p.identity.text, it.product) }
     }
 
-    fun install(e: CatalogEntry) {
+    fun install(e: CatalogEntry, with: Set<PatchKind> = emptySet()) {
         val src = e.packageSource ?: return
-        installer.prepare(Target(e.name, e.id, e.version, e.chip, true)) { p -> withContext(Dispatchers.IO) { packages.download(src, e.sha256!!, e.size, p).readBytes() } }
+        installer.prepare(Target(e.name, e.id, e.version, e.chip, true, with)) { p -> withContext(Dispatchers.IO) { packages.download(src, e.sha256!!, e.size, p).readBytes() } }
     }
     fun offerScreen(offer: ScreenOffer) {
         if (flow != null || probing || tab != Tab.UNIT || stack.isNotEmpty()) return
