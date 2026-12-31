@@ -58,7 +58,7 @@ What touch cannot do: a value that is nowhere on the screen has nothing to drag,
 *[Helios](https://github.com/starmojo/Helios) by Filipp D., GPL-3.0. The picture is what this firmware sends over USB, recorded in an emulator.*
 
 The FM-1's display is 240 pixels wide and as big as a stamp. Connect it, open **My FM-1** and press **Show live screen**: it is on your computer or phone
-while you play. **Fill the monitor** makes it as large as the monitor allows, on the desktop and on the web. The display is square, so an ultrawide stays black on both sides.
+while you play. **Fill the monitor** makes it as large as the monitor allows, on the desktop and on the web.
 
 Crate reads [fm1-base](https://github.com/tidelands/fm1-base)'s mirror and both versions of
 [FM-1 Big Screen](https://github.com/pfkellogg/fm1-mirror). Here's what was available on The Firmware Hub on 30 December 2026:
@@ -75,7 +75,8 @@ Crate reads [fm1-base](https://github.com/tidelands/fm1-base)'s mirror and both 
 
 *[KMEN](https://github.com/oliverstej-ux/kmen-fm1) by spiralshawty, MPL-2.0. Recorded with a simulated FM-1; the picture is what the patched firmware sends in an emulator.*
 
-If **Show live screen** gets no picture, Crate can offer to patch a supported release such as **KMEN** or **NACHTFAHRT**.
+If **Show live screen** gets no picture, Crate can offer to patch the firmware so that it does send one. For now it does this for 20 releases,
+**KMEN** and **NACHTFAHRT** among them. The same patch fits most other firmwares, but Crate only offers it for releases that were checked one by one in an emulator.
 Read the name and version in the warning. **Not now** leaves your FM-1 alone. **Patch & show live screen** installs the modified
 release in one write and opens the viewer after the FM-1 restarts. Turn a knob or change pages if part of the picture is missing:
 the patch sends what the FM-1 redraws.
