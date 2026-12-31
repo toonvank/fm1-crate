@@ -56,6 +56,7 @@ private fun InstallDialog(f: Flow) {
                         Span { B { Text(o.kind.title) }; Br(); Text(if (o.free) o.kind.about else "Doesn't go together with what is switched on.") }
                     }
                 }
+                if (!blocked && f is Flow.Confirm) f.noScreen?.let { Note(Problem(Severity.INFO, "no-screen", "No live screen for this one: $it. It installs as it is.")) }
                 for (p in f.problems.filter { !blocked || it.severity == Severity.BLOCK }.sortedBy { it.severity }) Note(p)
                 if (blocked) Btn("Close", kind = "main wide") { c.closeInstall() } else {
                     Btn(f.action, "usb", "main wide large") { c.confirmInstall() }
