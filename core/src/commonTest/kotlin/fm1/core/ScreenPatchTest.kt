@@ -22,7 +22,7 @@ class ScreenPatchTest {
         val hashes = screenPatches.map { it.original }.distinct() + screenPatches.map { it.result }.distinct()      // (the hub lists some files twice)
         assertTrue(hashes.all { it.matches(Regex("[0-9a-f]{64}")) })
         assertEquals(hashes.size, hashes.toSet().size)
-        for (p in screenPatches) assertEquals(screenPatches.singleOrNull { it.offered && it.entryId == p.entryId && it.original == p.original }, entry(p).screenPatch)
+        for (p in screenPatches) assertEquals(screenPatches.singleOrNull { it.offered && it.entryId == p.entryId && it.original == p.original && it.version == p.version && it.product == p.product }, entry(p).screenPatch, "${p.entryId} ${p.version}")          // (the hub has renumbered a file without changing it)
         for (other in listOf(e.copy(id = "other"), e.copy(version = "2"), e.copy(product = "FM-1_236"),
             e.copy(sha256 = kmen.result), e.copy(sha256 = null), e.copy(sendsScreen = true),
             e.copy(linkOnly = true), e.copy(externalInstall = true), e.copy(repo = null), e.copy(devices = emptyList()))) assertNull(other.screenPatch)

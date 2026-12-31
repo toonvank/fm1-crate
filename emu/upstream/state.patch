@@ -1,5 +1,5 @@
 diff --git a/crates/fm1-core/src/lib.rs b/crates/fm1-core/src/lib.rs
-index d8c29f7..5d8fac9 100644
+index d8c29f7..9c01bee 100644
 --- a/crates/fm1-core/src/lib.rs
 +++ b/crates/fm1-core/src/lib.rs
 @@ -15,6 +15,9 @@
@@ -12,7 +12,36 @@ index d8c29f7..5d8fac9 100644
  /// The memory bus. Implemented by the SoC (or by plain RAM in unit tests).
  ///
  /// Width-specific accessors keep MMIO side effects honest: a byte read must
-@@ -417,6 +420,26 @@ impl PlainState {
+@@ -70,6 +73,8 @@ pub trait Bus {
+     fn irq_pending(&self) -> bool {
+         false
+     }
++    /// Before each instruction of a core with `Cpu::watch`: where it is and its registers.
++    fn watched(&mut self, _pc: u32, _regs: &[u32; 16]) {}
+     /// Host pointers for the JIT's inline memory paths (None: no JIT on this bus).
+     /// The core reads through them and compiled code reads and writes through them, unchecked: an
+     /// implementation answers for `ram..ram + ram_len` being its RAM (readable and writable),
+@@ -205,6 +210,10 @@ fn same_bytes(a: &[u8], b: &[u8]) -> bool {
+     }
+ }
+ 
++/// See `Cpu::shape`. `pair`: it runs together with the next one. `blocks`: how many units after it are under its condition.
++#[derive(Debug, Clone, Copy)]
++pub struct Shape { pub len: u32, pub text: &'static str, pub target: Option<u32>, pub pair: bool, pub blocks: u32 }
++
+ /// CPU architectural state.
+ #[derive(Debug, Default)]
+ pub struct Cpu {
+@@ -213,6 +222,8 @@ pub struct Cpu {
+     pub core_id: u32,
+     pub pc: u32,
+     pub regs: [u32; 16],
++    /// Tell the bus of every instruction (`Bus::watched`), which takes the slow path for all of them.
++    pub watch: bool,
+     pub sp: u32,
+     pub ssp: u32,
+     pub usp: u32,
+@@ -417,6 +428,26 @@ impl PlainState {
  /// RAM line and an XIP line never share a slot: with one map for both, Ravel's spin loop in RAM
  /// and the XIP code at the same slot evicted each other 54K times in 8 s, and in the wasm JIT
  /// each line decoded anew was a block made anew and a region compiled anew, without end.
@@ -39,6 +68,41 @@ index d8c29f7..5d8fac9 100644
  const ICACHE_BITS: u32 = 18;
  const ICACHE_RAM_BITS: u32 = 16;
  const ICACHE_LINES: usize = (1 << ICACHE_BITS) + (1 << ICACHE_RAM_BITS);
+@@ -602,6 +633,15 @@ impl Cpu {
+         (insn, Pre { route, fast, alu4, bittest, pair_head, syntax })
+     }
+ 
++    /// What an instruction is to somebody who wants to put it elsewhere (`Shape`). None: not an instruction.
++    pub fn shape(&self, win: u64, pc: u32) -> Option<Shape> {
++        let insn = self.predecode(decode_any(win, pc).ok()?).0;
++        let text = insn.entry.syntax.trim_end();
++        let target = describe(win, pc).and_then(|d| u32::from_str_radix(d.strip_prefix("T ")?, 16).ok());
++        let blocks = if insn.entry.len == 4 && text.ends_with('{') { decode_if_block(insn.raw).map_or(0, |b| b.then_units + b.else_units) } else { 0 };
++        Some(Shape { len: insn.entry.len as u32, text, target, pair: text.ends_with('#'), blocks })
++    }
++
+     fn fetch_at<B: Bus>(&mut self, bus: &mut B, pc: u32) -> Result<usize, CoreError> {
+         if self.icache.is_empty() {
+             self.icache = vec![Line::EMPTY; ICACHE_LINES];
+@@ -693,7 +733,7 @@ impl Cpu {
+     /// their tests per instruction, which cost it 30%).
+     #[inline(always)]
+     fn run_fast_in<B: Bus, const STRETCH: bool, const COST: bool>(&mut self, bus: &mut B, budget: u32) -> Result<(u32, bool), CoreError> {
+-        if trace_on() {
++        if trace_on() || self.watch {
+             return Ok((0, false));
+         }
+         let mut n = 0u32;
+@@ -1634,6 +1674,9 @@ impl Cpu {
+ 
+     /// Fetch/decode/execute one instruction (`step_one`), and with `cost_model` its cost.
+     pub fn step<B: Bus>(&mut self, bus: &mut B) -> Result<(), CoreError> {
++        if self.watch {
++            bus.watched(self.pc, &self.regs);
++        }
+         if self.isa_hist.is_some() {
+             let slot = self.fetch(bus)?;
+             if let (Some(x), Some(h)) = (self.icache_x[slot], self.isa_hist.as_mut()) {
 diff --git a/crates/fm1-core/src/state.rs b/crates/fm1-core/src/state.rs
 new file mode 100644
 index 0000000..36cd3c8
@@ -418,7 +482,7 @@ index d607858..6efff88 100644
  mod tests {
      use super::*;
 diff --git a/crates/fm1-soc/src/lib.rs b/crates/fm1-soc/src/lib.rs
-index bbccae2..9193179 100644
+index bbccae2..94fcbfb 100644
 --- a/crates/fm1-soc/src/lib.rs
 +++ b/crates/fm1-soc/src/lib.rs
 @@ -25,6 +25,7 @@
@@ -429,7 +493,97 @@ index bbccae2..9193179 100644
  pub mod script;
  pub mod flaky;
  pub mod hwdsp;
-@@ -1753,6 +1754,12 @@ pub fn write_boot_info(soc: &mut Soc, at: u32, flash: &[u8]) -> u32 {
+@@ -262,6 +263,8 @@ pub struct Soc {
+     pub xip: Vec<u8>,
+     pub ram: Ram,
+     pub lcd: Lcd,
++    /// What the firmware does with its display, while somebody wants to know.
++    pub see: Option<Box<See>>,
+     /// SPI0 + the external NOR flash (1 MiB; `--flash` image loaded at 0).
+     pub flash: SpiFlash,
+     /// Console bytes written through DBG_MSG / UART-style debug boxes (the first `CONSOLE_MAX`).
+@@ -533,6 +536,7 @@ impl Soc {
+             ovl: Ram::new(512 * 1024),
+             sram2: Ram::new(256 * 1024),
+             lcd: Lcd::new(),
++            see: None,
+             flash: SpiFlash::new(),
+             console: Vec::new(),
+             dbg_cause: 0,
+@@ -826,7 +830,7 @@ impl Soc {
+     /// A USB cable to a host (usb.rs): the SIE answers, and a frame every millisecond.
+     pub fn usb_plug(&mut self) {
+         self.usb.plug(self.periph.hz);
+-        self.periph.usb_period = (self.periph.hz / 1000).max(1);
++        self.periph.usb_period = (self.periph.hz / 1000 / self.usb.per_ms.max(1) as u64).max(1);
+         self.periph.usb_next = self.periph.cycles + self.periph.usb_period;
+         self.periph.next_due = 0;
+     }
+@@ -1014,6 +1018,10 @@ impl Soc {
+     }
+ 
+     fn sfr_set(&mut self, addr: u32, v: u32) {
++        // (the chip's limits of where code may run)
++        if addr == 0x1eee380 || addr == 0x1eee388 {
++            if let Some(s) = &mut self.see { s.limits.insert((s.pc, v)); }
++        }
+         if addr < SFR_LO_END && addr & 3 == 0 {
+             self.sfr_lo[(addr >> 2) as usize] = v;
+             return;
+@@ -1052,6 +1060,13 @@ impl Soc {
+                 // CNT: DMA `value` bytes from RAM[ADR] through the panel
+                 let adr = self.sfr_get(0x11d0c);
+                 let n = value.min(0x40000);
++                if let Some(s) = &mut self.see {
++                    s.transfers += 1;
++                    let holds = |v: u32| (0..16).filter(|&i| s.regs[i] == v).fold(0u16, |m, i| m | 1 << i);
++                    let (a, c) = (holds(adr), holds(value));
++                    let p = s.places.entry(s.pc).or_insert(Place { address: 0xffff, count: 0xffff, least: u32::MAX, most: 0 });
++                    *p = Place { address: p.address & a, count: p.count & c, least: p.least.min(value), most: p.most.max(value) };
++                }
+                 // the DMA source is a bus address (RAM, SRAM or XIP)
+                 let bytes: Vec<u8> = (0..n).map(|i| self.read8(adr.wrapping_add(i))).collect();
+                 match self.lcd_dc() {
+@@ -1062,6 +1077,7 @@ impl Soc {
+                     }
+                     None => self.periph.smk.pad_frame(&bytes),
+                 }
++                if let Some(p) = self.see.as_mut().and_then(|s| s.pictures.as_mut()) { p.insert(picture_hash(&self.lcd.fb[..57600])); }
+                 self.sfr_set(addr, 0);
+                 self.spi1_done(n);
+             }
+@@ -1145,7 +1161,30 @@ pub fn lcd_timed_from_env() -> bool {
+     (on("FM1_STRICT") || on("FM1_LCD_TIMED")) && !on("FM1_LCD_INSTANT")
+ }
+ 
++/// See `Soc::see`.
++#[derive(Default)]
++pub struct See {
++    pc: u32,
++    regs: [u32; 16],
++    pub transfers: u32,
++    /// the instructions that start a transfer to the display
++    pub places: std::collections::BTreeMap<u32, Place>,
++    /// (where it was written, the last address where code may run)
++    pub limits: std::collections::BTreeSet<(u32, u32)>,
++    /// `picture_hash` of the display after each transfer, if there is a set to put it in
++    pub pictures: Option<std::collections::HashSet<u64>>,
++}
++
++/// The registers (a bit each) that always held the address and the count, and how many bytes it sent.
++#[derive(Clone, Copy, Debug)]
++pub struct Place { pub address: u16, pub count: u16, pub least: u32, pub most: u32 }
++
++pub fn picture_hash(fb: &[u16]) -> u64 { fb.iter().fold(0xcbf29ce484222325u64, |h, c| (h ^ *c as u64).wrapping_mul(0x100000001b3)) }
++
+ impl Bus for Soc {
++    fn watched(&mut self, pc: u32, regs: &[u32; 16]) {
++        if let Some(s) = &mut self.see { s.pc = pc; s.regs = *regs; }
++    }
+     fn irq_window(&mut self) {
+         if self.periph.any_pending() {
+             self.periph.next_due = 0;
+@@ -1753,6 +1792,12 @@ pub fn write_boot_info(soc: &mut Soc, at: u32, flash: &[u8]) -> u32 {
      at
  }
  
@@ -437,13 +591,13 @@ index bbccae2..9193179 100644
 +    bt_window lcd dbg_cause pc_guard_dirty pc_guard_spent emu_cause core1_charging core1_ticks core1_debt core1_dropped
 +    ticks periph sfr_lo sfr paused sfc_con sfc_unenc sfc_from_flash cpu1_release cpu1_released_once cpu1_idle refill crc rand
 +    lock_owner cpu1_running p33 hwdsp hweq hwsrc usb resets reset_req
-+} not { board flash_part xip flash ram ovl sram2 loop_skip boot unknown_log console flaky_core1 gpio_writes miss_hist xip_cache sfc_key cpu1_fault waits audio_trace lcd_timed strict_align cpu1_survives xip_flash });
++} not { see board flash_part xip flash ram ovl sram2 loop_skip boot unknown_log console flaky_core1 gpio_writes miss_hist xip_cache sfc_key cpu1_fault waits audio_trace lcd_timed strict_align cpu1_survives xip_flash });
 +
  #[cfg(test)]
  mod tests {
      use super::*;
 diff --git a/crates/fm1-soc/src/machine.rs b/crates/fm1-soc/src/machine.rs
-index 7d3de03..8eb5057 100644
+index 7d3de03..f2e187d 100644
 --- a/crates/fm1-soc/src/machine.rs
 +++ b/crates/fm1-soc/src/machine.rs
 @@ -21,7 +21,7 @@
@@ -455,7 +609,17 @@ index 7d3de03..8eb5057 100644
  
  /// cpu0 runs in slices of this many instructions once cpu1 is running, cpu1 after each.
  pub const SLICE: u32 = 1024;
-@@ -343,6 +343,9 @@ impl LoopSkip {
+@@ -56,6 +56,9 @@ impl Core1Bus<'_> {
+ // still while core 1 runs), `irq_window` and `service` (they end the run; the SoC's `next_due` is
+ // cpu0's to zero) and `idle` (core 1's sleep, not cpu0's idle skip).
+ impl Bus for Core1Bus<'_> {
++    fn watched(&mut self, pc: u32, regs: &[u32; 16]) {
++        self.soc.watched(pc, regs)
++    }
+     fn read8(&mut self, a: u32) -> u8 {
+         self.soc.core1_read8(a)
+     }
+@@ -343,6 +346,9 @@ impl LoopSkip {
          }
      }
  
@@ -465,7 +629,7 @@ index 7d3de03..8eb5057 100644
      /// May a probe start at cycle `now`? (the time's share of the credit added first)
      fn may_probe(&mut self, now: u64) -> bool {
          if now < self.next_try {
-@@ -980,14 +983,19 @@ pub fn released_cpu1(soc: &mut Soc, ram_size: usize) -> Option<Cpu> {
+@@ -980,14 +986,19 @@ pub fn released_cpu1(soc: &mut Soc, ram_size: usize) -> Option<Cpu> {
      if std::env::var_os("FM1_DUAL_TRACE").is_some() {
          eprintln!("cpu1 released at {} ms (entry {entry:#010x})", soc.periph.ms());
      }
@@ -488,7 +652,7 @@ index 7d3de03..8eb5057 100644
  /// Run cpu1 for up to `cycles` instructions: interrupts from its own bank, then blocks or
  /// single steps; back where it started with nothing changed means it is idle. It also stops
  /// where it finds a lock cpu0 holds (`Soc::waits`: cpu0's slice is next, the rest of this run
-@@ -1380,9 +1388,67 @@ pub struct Machine {
+@@ -1380,9 +1391,67 @@ pub struct Machine {
      halt: Option<String>,
      /// the flash chip as booted: what `changed_sectors` compares it with
      flash0: Vec<u8>,
@@ -556,7 +720,7 @@ index 7d3de03..8eb5057 100644
      /// The chip and cpu0 as every boot starts them: the image in the XIP window, cpu0 at `entry`
      /// with r0 at an empty boot-parameter pair.
      fn start(xip: Vec<u8>, entry: u32, o: &Options) -> (Cpu, Soc) {
-@@ -1415,7 +1481,7 @@ impl Machine {
+@@ -1415,7 +1484,7 @@ impl Machine {
  
      fn booted(cpu: Cpu, soc: Soc, usr: Option<usize>, usr_layout: UsrLayout) -> Machine {
          let flash0 = soc.flash.mem.clone();
@@ -565,7 +729,15 @@ index 7d3de03..8eb5057 100644
      }
  
      /// A bare image mapped at the XIP base and entered at `entry`: a blank flash chip, no board
-@@ -1465,6 +1531,22 @@ impl Machine {
+@@ -1455,6 +1524,7 @@ impl Machine {
+         // (cpu1's compiled code counts its helper calls when cpu0's does: `Cpu::profile`)
+         if let Some(c1) = self.cpu1.as_mut() {
+             c1.profile = self.cpu.profile;
++            c1.watch = self.cpu.watch;
+         }
+         let Machine { cpu, cpu1, soc, pending_tick, .. } = self;
+         let ram_size = soc.ram.len();
+@@ -1465,6 +1535,22 @@ impl Machine {
          ran
      }
  
@@ -743,10 +915,87 @@ index 14f4817..9f1f21b 100644
  mod part_tests {
      use super::FlashPart;
 diff --git a/crates/fm1-soc/src/usb.rs b/crates/fm1-soc/src/usb.rs
-index 37c1447..d5848c9 100644
+index 37c1447..90e06fe 100644
 --- a/crates/fm1-soc/src/usb.rs
 +++ b/crates/fm1-soc/src/usb.rs
-@@ -1141,6 +1141,19 @@ pub fn midi_from_packet(p: &[u8; 4], sysex: &mut Vec<u8>, out: &mut Vec<Vec<u8>>
+@@ -253,6 +253,9 @@ pub struct Usb {
+     lang: u16,
+     product: String,
+     midi_in_ep: u8,
++    /// How often in a millisecond the host asks for MIDI (`Soc::usb_plug` reads it). A computer or phone does up to 19 times.
++    pub per_ms: u32,
++    sub: u32,
+     midi_out_ep: u8,
+     out_q: VecDeque<[u8; 4]>,
+     in_q: VecDeque<[u8; 4]>,
+@@ -276,6 +279,9 @@ pub struct Usb {
+     pub sie_accesses: u64,
+     /// Packets each way on the MIDI endpoints.
+     pub out_packets: u64,
++    /// Where the firmware has its packets, in and out: (endpoint, address), each once.
++    pub rx_at: Vec<(u8, u32)>,
++    pub tx_at: Vec<(u8, u32)>,
+     pub in_packets: u64,
+ }
+ 
+@@ -339,7 +345,8 @@ impl Usb {
+                 let done = self.sie_on() && now >= self.sie_done_at;
+                 (self.con1 & 0xff_7f00) | if done { 0x8000 | self.sie_data as u32 } else { 0 }
+             }
+-            _ => self.regs[i],
++            // (WL82.h: the endpoints' counts and buffer addresses are write-only, ___WO)
++            _ => 0,
+         }
+     }
+ 
+@@ -605,6 +612,9 @@ impl Usb {
+         }
+         // (a bulk packet is at most 64 bytes at full speed, an isochronous one 1023)
+         let (at, len) = (self.tadr(n), self.cnt(n).min(if iso { 1023 } else { 64 }));
++        if !iso && self.tx_at.len() < 16 && !self.tx_at.contains(&(n as u8, at)) {
++            self.tx_at.push((n as u8, at));
++        }
+         let d = (0..len).map(|i| dma.dma_read8(at.wrapping_add(i as u32))).collect();
+         self.ep[n].tx_rdy = false;
+         self.intrtx |= 1 << n;
+@@ -670,6 +680,9 @@ impl Usb {
+             return Reply::Nak;
+         }
+         let at = self.radr(n);
++        if self.rx_at.len() < 16 && !self.rx_at.contains(&(n as u8, at)) {
++            self.rx_at.push((n as u8, at));
++        }
+         for (i, &b) in data.iter().enumerate() {
+             dma.dma_write8(at.wrapping_add(i as u32), b);
+         }
+@@ -721,6 +734,11 @@ impl Usb {
+ 
+     /// One millisecond on the bus. `pullup`: USB_IO_CON0 bit 6.
+     pub fn frame(&mut self, dma: &mut dyn Dma, pullup: bool) {
++        self.sub += 1;
++        if self.per_ms > 1 && self.sub % self.per_ms != 0 {
++            self.midi_in(dma);
++            return;
++        }
+         self.frames += 1;
+         let present = self.cable && pullup && self.con0() & 1 != 0;
+         if !present {
+@@ -952,6 +970,14 @@ impl Usb {
+                 self.log(|| format!("OUT {data:02x?}"));
+             }
+         }
++        self.midi_in(dma);
++    }
++
++    /// The endpoints of USB-MIDI, out and in; 0: none (yet).
++    pub fn midi_eps(&self) -> (u8, u8) { (self.midi_out_ep, self.midi_in_ep) }
++
++    fn midi_in(&mut self, dma: &mut dyn Dma) {
++        let addr = self.addr;
+         if self.midi_in_ep != 0 {
+             if let Reply::Data(d) = self.dev_in(dma, addr, (self.midi_in_ep & 0xf) as usize, false) {
+                 self.in_packets += 1;
+@@ -1141,6 +1167,19 @@ pub fn midi_from_packet(p: &[u8; 4], sysex: &mut Vec<u8>, out: &mut Vec<Vec<u8>>
      out.push(p[1..1 + n].to_vec());
  }
  
@@ -761,7 +1010,7 @@ index 37c1447..d5848c9 100644
 +
 +fm1_core::state!(Usb {
 +    regs con1 sie_done_at sie_data faddr power intrtx intrrx intrusb intrtxe intrrxe intrusbe frame index ep
-+} not { host frames addr ctl dev_desc conf lang product midi_in_ep midi_out_ep out_q in_q rx_sysex audio_want audio_stream audio_step audio audio_rate audio_packets audio_empty audio_underruns events trace sie_accesses out_packets in_packets cable sie_cycles });
++} not { per_ms sub rx_at tx_at host frames addr ctl dev_desc conf lang product midi_in_ep midi_out_ep out_q in_q rx_sysex audio_want audio_stream audio_step audio audio_rate audio_packets audio_empty audio_underruns events trace sie_accesses out_packets in_packets cable sie_cycles });
 +
  #[cfg(test)]
  mod tests {

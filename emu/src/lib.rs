@@ -10,6 +10,7 @@ use std::time::Instant;
 
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 mod android;
+pub mod screen;
 pub mod touch;
 
 pub const RATE: u64 = 44_100;

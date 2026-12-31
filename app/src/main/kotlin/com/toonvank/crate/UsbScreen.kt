@@ -29,7 +29,7 @@ fun UsbScreen(vm: CrateViewModel, id: Identity) = key(id) {
     var error by remember { mutableStateOf<String?>(null) }
     val current = vm.onUnit
     val entry = vm.entry(current?.entryId)
-    val expect = screenHint(entry, current)
+    val expect = screenHint(entry, current, Emulator.available)
     val build = entry?.takeIf { it.bigScreen != null && current?.hasScreenPatch != true }
     val c = LocalContext.current; val view = LocalView.current
     LifecycleResumeEffect(id) { onPauseOrDispose { watching = false } }

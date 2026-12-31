@@ -15,6 +15,9 @@ import java.io.File
 
 /** The phone's side of an install: where packages are kept, staying awake, and the notification. The install itself is [Installer]. */
 class PhoneHost(private val c: Context, private val store: PackageStore, private val catalog: () -> Catalog?, private val hub: MidiHub, private val onPackage: (FirmwarePackage) -> Unit, private val patches: (String) -> Set<PatchKind>, private val onInstalled: (InstallRecord) -> Unit) : InstallHost {
+    override val lab get() = PhoneLab.takeIf { Emulator.available }
+    override fun keepScreens(text: String) = c.prefs().edit().putString("made_screens", text).apply()
+    init { useKeptScreens(c.prefs().getString("made_screens", null)) }
     var flow by mutableStateOf<Flow?>(null); private set
     private val wake = (c.getSystemService(Context.POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "crate:install")
     override fun show(flow: Flow?) { this.flow = flow }

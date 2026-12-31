@@ -134,6 +134,49 @@ pub extern "system" fn Java_com_toonvank_crate_Emulator_seek(_: JNIEnv, _: JClas
 #[no_mangle]
 pub extern "system" fn Java_com_toonvank_crate_Emulator_fingerStop(_: JNIEnv, _: JClass, f: jlong) { unsafe { hand(f) }.stop.store(true, std::sync::atomic::Ordering::Relaxed); }
 
+/// # Safety
+/// `w` is a live handle from `work`.
+unsafe fn work<'a>(w: jlong) -> &'a crate::screen::Work { &*(w as *const crate::screen::Work) }
+
+/// Something to follow and to stop a long piece of work with: `screenRecipe`, `screenCheck`.
+#[no_mangle]
+pub extern "system" fn Java_com_toonvank_crate_Emulator_work(_: JNIEnv, _: JClass) -> jlong { Box::into_raw(Box::<crate::screen::Work>::default()) as jlong }
+
+/// After the work that uses it has returned.
+#[no_mangle]
+pub extern "system" fn Java_com_toonvank_crate_Emulator_workEnd(_: JNIEnv, _: JClass, w: jlong) {
+    if w != 0 { drop(unsafe { Box::from_raw(w as *mut crate::screen::Work) }); }
+}
+
+/// How far it is, in thousandths.
+#[no_mangle]
+pub extern "system" fn Java_com_toonvank_crate_Emulator_workAt(_: JNIEnv, _: JClass, w: jlong) -> jint { unsafe { work(w) }.done.load(Ordering::Relaxed) as jint }
+
+#[no_mangle]
+pub extern "system" fn Java_com_toonvank_crate_Emulator_workStop(_: JNIEnv, _: JClass, w: jlong) { unsafe { work(w) }.stop.store(true, Ordering::Relaxed); }
+
+/// "+" and the answer, or "-" and why not.
+fn told(env: &mut JNIEnv, r: std::thread::Result<Result<String, String>>) -> jstring {
+    let s = match r { Ok(Ok(s)) => format!("+{s}"), Ok(Err(e)) => format!("-{e}"), Err(_) => "-the emulator could not run it".into() };
+    env.new_string(s).map_or(std::ptr::null_mut(), |s| s.into_raw())
+}
+
+/// Where a live screen goes in this firmware, as core's ScreenRecipe reads it. `size`: of what gets sent. Takes a minute.
+#[no_mangle]
+pub extern "system" fn Java_com_toonvank_crate_Emulator_screenRecipe(mut env: JNIEnv, _: JClass, pkg: JByteArray, new_chip: jboolean, size: jint, w: jlong) -> jstring {
+    let Ok(bytes) = env.convert_byte_array(&pkg) else { return std::ptr::null_mut() };
+    let r = catch_unwind(AssertUnwindSafe(|| crate::screen::recipe(&bytes, new_chip != 0, size.max(0) as usize, unsafe { work(w) })));
+    told(&mut env, r)
+}
+
+/// Whether the patched one is as good as the original, and shows its screen: the letters of core's ScreenPatch. Takes a minute or two.
+#[no_mangle]
+pub extern "system" fn Java_com_toonvank_crate_Emulator_screenCheck(mut env: JNIEnv, _: JClass, original: JByteArray, patched: JByteArray, new_chip: jboolean, w: jlong) -> jstring {
+    let (Ok(a), Ok(b)) = (env.convert_byte_array(&original), env.convert_byte_array(&patched)) else { return std::ptr::null_mut() };
+    let r = catch_unwind(AssertUnwindSafe(|| crate::screen::check(&a, &b, new_chip != 0, unsafe { work(w) })));
+    told(&mut env, r)
+}
+
 extern "C" { fn sched_setaffinity(pid: i32, size: usize, mask: *const u64) -> i32; }
 
 /// Keeps the calling thread on the phone's fast cores. Android may put it on a slow one, which cannot keep up. Returns how many there are, 0 when it stays as it was.

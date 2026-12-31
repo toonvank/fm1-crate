@@ -18,7 +18,7 @@ private val SENDS = """
 """.split(' ', '\n').filter { it.isNotEmpty() }.toSet()
 
 /** What to expect of the live screen, before anyone presses the button. [e]: the firmware on the FM-1, as the hub has it. */
-fun screenHint(e: CatalogEntry?, current: InstallRecord? = null): String? = when {
+fun screenHint(e: CatalogEntry?, current: InstallRecord? = null, lab: Boolean = false): String? = when {
     current?.hasScreenPatch == true -> "Live screen patch installed. If the screen stays still, turn a knob to refresh it."
     current?.hasDeadScreenPatch == true && e?.screenPatch != null -> "The live screen patch on this FM-1 is an early one that doesn't work. Add live screen puts the new one on."
     e?.screenPatch != null -> "${e.name} does not send its screen by itself. Crate can add that."
@@ -27,9 +27,11 @@ fun screenHint(e: CatalogEntry?, current: InstallRecord? = null): String? = when
     e?.screenSilent == true -> "${e.name} from the hub does not send its screen, and there is no Big Screen version of it. Discover has a filter for the ones that do: Live screen built in."
     current == null -> null
     // Said beforehand: otherwise nobody knows why Crate offers a patch for one firmware and not for another.
+    e != null && lab && e.installable -> "Nobody has tried a live screen on ${e.name} yet. Crate can try to make one: install it once more, and choose Try it on the install screen."
     e != null -> "There is no live screen patch for ${e.name} yet. You only see its screen if the firmware sends it by itself."
     current.entryId != null -> null          // the list isn't there yet
     current.sha256.isEmpty() -> "Crate can't tell which firmware this is, so it can't offer a live screen patch. Do you know its name? Install it from Discover, and switch on Live screen if it is there."
+    lab -> "${current.name} is not on The Firmware Hub, so nobody has tried a live screen on it. Crate can try to make one: open its file once more, and choose Try it on the install screen."
     else -> "${current.name} is not on The Firmware Hub, so Crate has no live screen patch for it. You only see its screen if the firmware sends it by itself."
 }
 

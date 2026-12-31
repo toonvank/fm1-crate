@@ -15,10 +15,16 @@ class ScreenPatch internal constructor(
     val inParts: Boolean = false,
     /** False: made with a sender that worked in the emulator but never on an FM-1 (up to Crate 0.6.0: it read registers that are write-only). */
     val sends: Boolean = true,
+    /** Worked out and tested on this machine ([makeScreenPatch]), not on the list: nobody else saw it. */
+    val here: Boolean = false,
+    private val line: String? = null,
 ) : FirmwarePatch {
     override val kind get() = PatchKind.LIVE_SCREEN
     override val cautions get() = listOfNotNull("While you watch, some notes it sends over MIDI can get lost.".takeIf { losesMidi },
-        "It repaints only what changes, so the picture fills up as you change pages.".takeIf { inParts })
+        "It repaints only what changes, so the picture fills up as you change pages.".takeIf { inParts },
+        "Crate worked this live screen out just now and tested it in its emulator on this device only. Nobody else has checked it.".takeIf { here })
+    /** As it is kept. */
+    internal val kept get() = line
 
     /** Not any more when a later test failed. It is still recognised on an FM-1 that has it. */
     internal val offered get() = recipe != null
@@ -33,18 +39,18 @@ class ScreenPatch internal constructor(
     }
 
     /** The same, no longer offered. */
-    internal fun known() = if (offered) ScreenPatch(entryId, version, product, original, result, null, sends = sends) else this
+    internal fun known() = if (offered) ScreenPatch(entryId, version, product, original, result, null, sends = sends, here = here) else this
 
     internal companion object {
         /** A line of [screenPatchTable]: id, version, USB code, both hashes, then the recipe and its letters, or "x" for one that is only recognised, "0" if it never worked. */
-        fun parse(line: String): ScreenPatch {
+        fun parse(line: String, here: Boolean = false): ScreenPatch {
             val f = line.split(' ')
             val hash = Regex("[0-9a-f]{64}")
             require(f.size >= 6 && hash.matches(f[3]) && hash.matches(f[4]) && f[3] != f[4] && Regex("FM-1_[0-9]+").matches(f[2])) { line }
             if (f.size == 6 && (f[5] == "x" || f[5] == "0")) return ScreenPatch(f[0], f[1], f[2], f[3], f[4], null, sends = f[5] == "x")
             val letters = f.getOrElse(9) { "" }
             require(f.size in 9..10 && letters.all { it in "mp" }) { line }
-            return ScreenPatch(f[0], f[1], f[2], f[3], f[4], ScreenRecipe.parse(f[5], f[6], f[7], f[8]), losesMidi = 'm' in letters, inParts = 'p' in letters)
+            return ScreenPatch(f[0], f[1], f[2], f[3], f[4], ScreenRecipe.parse(f[5], f[6], f[7], f[8]), losesMidi = 'm' in letters, inParts = 'p' in letters, here = here, line = line)
         }
     }
 }

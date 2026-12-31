@@ -34,7 +34,7 @@ interface FirmwarePatch {
 val CatalogEntry.patches: List<FirmwarePatch> get() = listOfNotNull(screenPatch)
 
 /** The patch whose result this package is. Also one that is no longer offered: an FM-1 may still have it. */
-internal fun patchThatMade(sha256: String): FirmwarePatch? = patchedReleases[sha256]
+internal fun patchThatMade(sha256: String): FirmwarePatch? = patchedReleases[sha256] ?: madeRelease(sha256)
 
 /** What was added to the hub's file to get this package, the last one first. */
 internal fun patchesIn(sha256: String): List<FirmwarePatch> = generateSequence(patchThatMade(sha256)) { patchThatMade(it.original) }.take(8).toList()

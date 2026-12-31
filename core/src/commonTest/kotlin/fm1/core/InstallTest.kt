@@ -1,6 +1,7 @@
 package fm1.core
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.*
 import kotlin.test.*
 
@@ -21,6 +22,9 @@ class InstallTest {
         override fun end() { awake-- }
         override fun expect(pkg: FirmwarePackage) = unit.useImage(pkg)
         override fun installed(r: InstallRecord) { history += r }
+        override var lab: ScreenLab? = null
+        var screens: String? = null
+        override fun keepScreens(text: String) { screens = text }
     }
     private class Rig(val unit: MockFm1, val host: Host, val installer: Installer, val journal: () -> String?)
     private fun TestScope.rig(identity: String): Rig {
@@ -96,6 +100,59 @@ class InstallTest {
         assertFalse(failure.stagingStalled)
         assertEquals(0, r.unit.committedCount)
         assertNull(r.journal())
+    }
+
+    /** No live screen on the list: Crate makes one here and tries it, and offers the switch only after that. What goes on the FM-1 is what was tried. */
+    @Test fun makesALiveScreenWhenAskedTo() = runTest {
+        val pkg = LayoutFixture.build("FM-1_4711", 0x900); val fx = LayoutFixture
+        val text = listOf(fx.senderAt, fx.place, fx.place, fx.place + 8).map { it.toString(16) }.let { "${it[0]} - ${it[1]}.${it[2]}.${it[3]}.45.0 1c1a810.1c1a7d0" }
+        class Lab(val bad: String?) : ScreenLab {
+            var tried: ByteArray? = null
+            override suspend fun recipe(pkg: ByteArray, newChip: Boolean, senderSize: Int, at: (Float) -> Unit): String { delay(3000); at(.4f); assertEquals(liveSender.size, senderSize); return text }
+            override suspend fun check(original: ByteArray, patched: ByteArray, newChip: Boolean, at: (Float) -> Unit): String {
+                delay(3000); at(1f); assertContentEquals(pkg.raw, original); tried = patched
+                bad?.let { throw NoScreen(it) }; return "p"
+            }
+        }
+        val mine = Target("Mine", null, null, "any", false)
+        try {
+            for (bad in listOf("its sound would drop out", null)) {
+                val r = rig("FM-1_015"); val lab = Lab(bad); r.host.lab = lab
+                r.installer.prepare(mine) { pkg.raw }; until("asked") { r.installer.flow is Flow.Confirm }
+                assertTrue((r.installer.flow as Flow.Confirm).canMake); assertEquals(emptyList(), (r.installer.flow as Flow.Confirm).options)
+                r.installer.makeScreen()
+                assertIs<Flow.Preparing>(r.installer.flow); until("made") { r.installer.flow is Flow.Confirm }
+                val f = r.installer.flow as Flow.Confirm
+                assertFalse(f.canMake); assertEquals(0, r.unit.upgradeCount)
+                if (bad != null) { assertEquals(bad, f.noScreen); assertEquals(emptyList(), f.options); assertNull(madeScreen(pkg.sha256)); assertNull(r.host.screens); continue }
+                assertEquals(listOf(PatchOption(PatchKind.LIVE_SCREEN, on = true, free = true)), f.options)
+                assertTrue(f.problems.any { "Nobody else" in it.message && "fills up" in it.message })
+                r.installer.confirm(); until("done") { r.installer.flow is Flow.Finished }
+                val done = r.installer.flow as Flow.Finished
+                assertEquals(UpdateResult.Success("FM-1_4711", true), done.result)
+                assertContentEquals(lab.tried, done.pkg.raw)
+                assertEquals(sha256Hex(lab.tried!!), r.host.history.last().sha256); assertTrue(r.host.history.last().hasScreenPatch)
+                // The next time it is there at once, also after the app was closed.
+                val kept = assertNotNull(r.host.screens)
+                useKeptScreens(null); useKeptScreens(kept)
+                val again = rig("FM-1_015").also { it.host.lab = Lab(null) }
+                again.installer.prepare(mine) { pkg.raw }; until("asked") { again.installer.flow is Flow.Confirm }
+                val next = again.installer.flow as Flow.Confirm
+                assertFalse(next.canMake); assertEquals(listOf(PatchOption(PatchKind.LIVE_SCREEN, on = false, free = true)), next.options)
+                // Leaving while it works ends it, and nothing was kept.
+                useKeptScreens(null)
+                val left = rig("FM-1_015").also { it.host.lab = Lab(null) }
+                left.installer.prepare(mine) { pkg.raw }; until("asked") { left.installer.flow is Flow.Confirm }
+                left.installer.makeScreen(); advanceTimeBy(1000); left.installer.dismiss(); advanceTimeBy(20_000)
+                assertNull(left.installer.flow); assertNull(left.host.screens); assertNull(madeScreen(pkg.sha256))
+            }
+            // Not for the official firmware, one that brings M-VAVE's loader, or without an emulator.
+            for ((p, lab) in listOf(makePackage("FM-1_920") to Lab(null), pkg to null)) {
+                val r = rig("FM-1_015"); r.host.lab = lab
+                r.installer.prepare(mine) { p.raw }; until("asked") { r.installer.flow is Flow.Confirm }
+                assertFalse((r.installer.flow as Flow.Confirm).canMake); r.installer.makeScreen(); assertIs<Flow.Confirm>(r.installer.flow)
+            }
+        } finally { useKeptScreens(null) }
     }
 
     /** FM1 Open only makes way for V15, so that goes first. (The rig's V15 is not the pinned file, so it ends there.) */

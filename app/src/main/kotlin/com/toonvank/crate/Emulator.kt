@@ -9,6 +9,7 @@ import android.os.PerformanceHintManager
 import android.os.Process
 import android.os.SystemClock
 import fm1.core.Spot
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean
@@ -40,6 +41,34 @@ object Emulator {
     @JvmStatic external fun spot(f: Long, h: Long, x: Float, y: Float, out: FloatArray)
     @JvmStatic external fun stale(f: Long, h: Long): Float
     @JvmStatic external fun seek(f: Long, x: Float, y: Float): Int
+    /** Something to follow and stop [screenRecipe] and [screenCheck] with: thousandths done, and [workEnd] after they returned. */
+    @JvmStatic external fun work(): Long
+    @JvmStatic external fun workAt(w: Long): Int
+    @JvmStatic external fun workStop(w: Long)
+    @JvmStatic external fun workEnd(w: Long)
+    /** "+" and the answer, or "-" and why not. They take minutes. */
+    @JvmStatic external fun screenRecipe(pkg: ByteArray, newChip: Boolean, size: Int, w: Long): String?
+    @JvmStatic external fun screenCheck(original: ByteArray, patched: ByteArray, newChip: Boolean, w: Long): String?
+}
+
+/** Makes a live screen for a firmware that nobody tried, with the emulator on this phone. */
+object PhoneLab : fm1.core.ScreenLab {
+    override suspend fun recipe(pkg: ByteArray, newChip: Boolean, senderSize: Int, at: (Float) -> Unit) = work(at) { Emulator.screenRecipe(pkg, newChip, senderSize, it) }
+    override suspend fun check(original: ByteArray, patched: ByteArray, newChip: Boolean, at: (Float) -> Unit) = work(at) { Emulator.screenCheck(original, patched, newChip, it) }
+
+    private suspend fun work(at: (Float) -> Unit, run: (Long) -> String?): String {
+        val w = Emulator.work()
+        try {
+            val answer = kotlinx.coroutines.coroutineScope {
+                val job = async(kotlinx.coroutines.Dispatchers.Default) { runCatching { run(w) }.getOrNull() }
+                // Leaving does not end what the library is doing: it is told to stop, and waited for.
+                try { while (job.isActive) { at(Emulator.workAt(w) / 1000f); delay(200) } } finally { Emulator.workStop(w) }
+                job.await()
+            }
+            if (answer == null || !answer.startsWith("+")) throw fm1.core.NoScreen(answer?.drop(1)?.takeIf { it.isNotBlank() } ?: "the emulator could not run it")
+            return answer.drop(1)
+        } finally { Emulator.workEnd(w) }
+    }
 }
 
 /** A running preview. The audio device paces the emulation: a thread renders a block and waits until it is taken.

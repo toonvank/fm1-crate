@@ -46,7 +46,9 @@ sealed interface Flow {
     /** [stock] is present when V15 must go on first. [available]: every patch there is for this package, see [CatalogEntry.patches]. */
     data class Confirm(override val target: Target, val pkg: FirmwarePackage, override val checks: List<Problem>, val stock: FirmwarePackage?,
         val current: Identity?, val available: List<FirmwarePatch> = emptyList(),
-        val portId: Int? = null, val currentProduct: String? = null) : Prompt {
+        val portId: Int? = null, val currentProduct: String? = null,
+        /** There is no live screen for this one, and Crate can try to make it here ([Installer.makeScreen]). [noScreen]: it tried, and why not. */
+        val canMake: Boolean = false, val noScreen: String? = null) : Prompt {
         private fun combined(kinds: Set<PatchKind>) = available.chain(pkg.sha256, kinds)
         override val chosen get() = combined(target.patches).orEmpty()
         /** A switch each. */
@@ -101,8 +103,12 @@ interface InstallHost {
     fun installed(r: InstallRecord)
     /** What this firmware had with it the last time, so that an update keeps it. */
     fun patchesOf(entryId: String): Set<PatchKind> = emptySet()
+    /** An emulator that can make a live screen for a firmware nobody tried, or none. What it made is kept with [keepScreens], for [useKeptScreens]. */
+    val lab: ScreenLab? get() = null
+    fun keepScreens(text: String) {}
 }
 
+private val MAKING = listOf("Working out where it paints its screen", "Trying it out in Crate's emulator")
 private const val PATCHED = "Crate adds this itself: the firmware's maker did not make or check it. Every patched version is tested in an emulator, only a few on a real FM-1."
 
 /**
@@ -150,9 +156,9 @@ class Installer(private val scope: CoroutineScope, val transport: Transport, pri
                 val pkg = FirmwarePackage.parse(get { n, all -> if (all != null) progress(t, n.toFloat() / all) })
                 ensureActive()
                 flow = Flow.Preparing(t, "Looking for your FM-1", null)
-                val available = if (!resuming && t.listed && pkg.ownLoader)
-                    catalog()?.entries?.singleOrNull { it.id == t.entryId && it.sha256 == pkg.sha256 && it.product == pkg.product && it.version == t.version }?.patches.orEmpty()
-                else emptyList()
+                val entry = if (t.listed) catalog()?.entries?.singleOrNull { it.id == t.entryId && it.sha256 == pkg.sha256 && it.product == pkg.product && it.version == t.version } else null
+                val can = !resuming && pkg.ownLoader && entry?.sendsScreen != true
+                val available = (if (can) entry?.patches.orEmpty() else emptyList()).ifEmpty { listOfNotNull(madeScreen(pkg.sha256).takeIf { can }) }
                 val (p, portId, product) = port.withLock { probePort(transport, checkScreen = available.isNotEmpty()) }
                 val id = when (p) { is Probe.Running -> p.identity; is Probe.InUpdateMode -> Identity(p.identity ?: "ota-unknown"); else -> null }
                 val open = p is Probe.Running && p.open
@@ -186,7 +192,8 @@ class Installer(private val scope: CoroutineScope, val transport: Transport, pri
                 } else null
                 ensureActive()
                 val before = if (source == null && !resuming && t.entryId != null) wanted + host.patchesOf(t.entryId) else emptySet()
-                val ready = before.fold(Flow.Confirm(t, pkg, notes, stock, id, available, portId, product)) { f, k -> f.toggled(k) }
+                val canMake = can && source == null && host.lab != null && available.isEmpty() && !Preflight.isStockProduct(pkg.product) && !Preflight.blocked(notes)
+                val ready = before.fold(Flow.Confirm(t, pkg, notes, stock, id, available, portId, product, canMake)) { f, k -> f.toggled(k) }
                 // A viewer has already confirmed this specific release. Never fall through to a normal install.
                 if (source == null || Preflight.blocked(notes)) flow = ready else install(ready)
             } catch (e: CancellationException) { throw e
@@ -203,6 +210,32 @@ class Installer(private val scope: CoroutineScope, val transport: Transport, pri
     fun toggle(kind: PatchKind) {
         val f = flow as? Flow.Confirm ?: return
         if (!Preflight.blocked(f.problems)) flow = f.toggled(kind)
+    }
+
+    /**
+     * Works out a live screen for a firmware that has none on the list, and tries it in the emulator: minutes. Then asks again, with its switch on, or says why not.
+     * Nothing goes to the FM-1.
+     */
+    fun makeScreen() {
+        val f = flow as? Flow.Confirm ?: return
+        val lab = host.lab ?: return
+        if (!f.canMake) return
+        job?.cancel()
+        val t = f.target
+        flow = Flow.Preparing(t, MAKING[0], 0f)
+        job = scope.launch {
+            val next = try {
+                val patch = makeScreenPatch(lab, t.entryId.takeIf { t.listed }, t.version, f.pkg, newChip() == true) { p ->
+                    if (flow is Flow.Preparing) flow = Flow.Preparing(t, MAKING[if (p < .4f) 0 else 1], p)
+                }
+                keepScreen(patch, requireNotNull(patch.kept)); host.keepScreens(keptScreens)
+                f.copy(available = listOf(patch), canMake = false).toggled(PatchKind.LIVE_SCREEN)
+            } catch (e: CancellationException) { throw e
+            } catch (e: NoScreen) { f.copy(canMake = false, noScreen = e.message)
+            } catch (e: Exception) { f.copy(canMake = false, noScreen = "the emulator could not run it") }
+            ensureActive()
+            flow = next
+        }
     }
 
     fun confirm() {

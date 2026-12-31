@@ -45,7 +45,10 @@ def main():
         if e.get("sha256") in passed and fits(e):
             result, recipe, letters = passed[e["sha256"]]
             fields = [e["id"], e["version"], e["product"], e["sha256"], result, *recipe.split(" ")]
-            if not all(re.fullmatch(r"[\w.+-]+", x) for x in fields[:3]) or not re.fullmatch(r"[0-9a-f]+ [-0-9a-f,]+ [0-9a-f.;]+ [0-9a-f]+\.[0-9a-f]+", recipe) or result == e["sha256"]:
+            if not all(re.fullmatch(r"[\w.+-]+", x) for x in fields[:3]):
+                print("left out, its id or version can't go in a line:", fields[:3])
+                continue
+            if not re.fullmatch(r"[0-9a-f]+ [-0-9a-f,]+ [0-9a-f.;]+ [0-9a-f]+\.[0-9a-f]+", recipe) or result == e["sha256"]:
                 raise ValueError(fields)
             patches.append(" ".join([*fields, letters]).strip())
     # Releases from before stay known. An "x" has no recipe.
