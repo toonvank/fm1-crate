@@ -114,7 +114,9 @@ val CatalogEntry.screenPatch: ScreenPatch? get() = known.originals[id to sha256]
 private val refusalText = mapOf("stops" to "with a live screen it stops", "usb" to "it would switch its USB port off", "dropouts" to "its sound would drop out",
     "dropouts-watched" to "its sound would drop out while you watch", "screen" to "its own screen would differ", "sound" to "its sound would differ",
     "nothing" to "it painted nothing while it was tested", "silent" to "no picture came", "little" to "less than half of its screen would be seen",
-    "wrong" to "the picture would not be right", "goes-on" to "it goes on sending after you stop watching")
+    "wrong" to "the picture would not be right", "goes-on" to "it goes on sending after you stop watching",
+    // (what the search for a place says, before anything is played)
+    "room" to NO_ROOM, "no-usb" to "it has no USB MIDI of its own to send through", "paints" to "it paints in a way Crate does not know")
 
 /** Why this package gets no live screen, if it was tried already: to go after "No live screen for this one: ". */
 fun screenRefusal(sha256: String?): String? = known.refused[sha256]?.let { refusalText[it] ?: "it did not pass Crate's test" }

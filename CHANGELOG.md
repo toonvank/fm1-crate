@@ -2,9 +2,11 @@
 
 ## Next
 
-**A live screen that works on a real FM-1, for 546 firmwares.** The patches of 0.6.0 sent nothing on a real FM-1: they read two USB registers that the chip
+**A live screen that works on a real FM-1, for 554 firmwares.** The patches of 0.6.0 sent nothing on a real FM-1: they read two USB registers that the chip
 only lets you write. That was not visible in the emulator. The new ones are told where each firmware keeps its USB packets, and KMEN's has shown its screen on
-a real FM-1. Every one of the 546 passed the same test in an emulator: the picture is right, and without a viewer the firmware looks and sounds as before.
+a real FM-1. Every one of the 554 passed the same test in an emulator: the picture is right, and without a viewer the firmware looks and sounds as before. Some firmwares
+never sound or look the same twice (Tonitor, HADAL-1): those were played 88 times with the patch and 88 times without, and had to stay within what they do by
+themselves. Together with the firmwares that send their screen as they are, that is nine of ten installations counted on The Firmware Hub.
 22 of them lose some of the MIDI notes they send while you watch the screen, 5 fill their picture in as you change pages. Crate says so before it installs one.
 A patch of 0.6.0 is recognised on your FM-1, and Crate offers the new one.
 
@@ -14,7 +16,11 @@ says whether the firmware on it can get a live screen, and if not, why.
 **Any other firmware: Crate tries to make one itself.** A file of your own, or a release that came out today, has no patch on the list. On Android, *Try it* on the
 install screen works out where the live screen goes and then plays the patched firmware next to the original in Crate's emulator, on your phone, in about half a
 minute. You get the switch only if it is as good as the original. If not, Crate says why and installs it as it is. Nothing is sent to the FM-1 before you press
-Install, and such a patch is marked as checked on your phone only. For 31 releases that were tried before and did not pass, COLD NEON among them, Crate says why at once.
+Install, and such a patch is marked as checked on your phone only. For 36 releases that were tried before and can't have one, Crate says why at once. COLD NEON is one: its sound breaks up while it sends. JIANT FM is another:
+it fills its memory to the last bytes, and leaves no room for the part that sends the screen.
+
+**No more white dots at the left edge in Try.** FIZZ, EVIL GENIUS and MEDIEVAL MONSTERS SOUNDS ask the display which line it is drawing. The emulator took
+what they send for that as a pixel. A real display does not.
 
 **Leave M-VAVE's FM1 Open without M-VAVE's page.** FM1 Open and the 16 firmwares built on it only make way for the official V15. Crate now asks for that the way
 M-VAVE's own page does, installs V15, puts V15's own sounds back, and then installs the firmware you picked. Tested with real FM1 Open firmwares in the emulator

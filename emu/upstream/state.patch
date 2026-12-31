@@ -454,10 +454,37 @@ index ec2eba1..1d517e3 100644
  mod tests {
      use super::*;
 diff --git a/crates/fm1-soc/src/lcd.rs b/crates/fm1-soc/src/lcd.rs
-index d607858..6efff88 100644
+index d607858..703f2fa 100644
 --- a/crates/fm1-soc/src/lcd.rs
 +++ b/crates/fm1-soc/src/lcd.rs
-@@ -216,6 +216,23 @@ fn lcd_trace_on() -> bool {
+@@ -62,7 +62,13 @@ impl Lcd {
+         #[allow(unreachable_patterns)]
+         match (self.phase, data) {
+             (Phase::Cmd, false) => self.handle_cmd(byte),
+-            (Phase::Cmd, true) => self.pixel_byte(byte),
++            // Data after a command that is no memory write is that command's own (get scanline 0x45, read
++            // with three clocked bytes, for one): a panel never takes it for pixels.
++            (Phase::Cmd, true) => {
++                if matches!(self.cmd, 0x2C | 0x3C) {
++                    self.pixel_byte(byte)
++                }
++            }
+             (Phase::Arg { need }, true) => {
+                 if self.arg_next < 4 {
+                     self.arg[self.arg_next] = byte;
+@@ -97,6 +103,11 @@ impl Lcd {
+                 self.phase = Phase::Pixel;
+                 self.pixel_hi = None;
+             }
++            // memory write continue: on from where the last write stopped
++            0x3C => {
++                self.phase = Phase::Pixel;
++                self.pixel_hi = None;
++            }
+             0x21 => self.inverted = true,
+             0x22 => self.inverted = false,
+             0x29 => self.display_on = true,
+@@ -216,9 +227,49 @@ fn lcd_trace_on() -> bool {
      *ON.get_or_init(|| std::env::var("FM1_LCD_TRACE").is_ok())
  }
  
@@ -481,6 +508,32 @@ index d607858..6efff88 100644
  #[cfg(test)]
  mod tests {
      use super::*;
++    #[test]
++    fn what_is_clocked_for_a_read_is_no_pixel() {
++        let mut lcd = Lcd::new();
++        for (b, data) in [(0x2a, false), (0, true), (0, true), (0, true), (1, true), (0x2b, false), (0, true), (0, true), (0, true), (0, true), (0x2c, false)] {
++            lcd.feed(b, data);
++        }
++        for b in [0x12, 0x34, 0x56, 0x78] {
++            lcd.feed(b, true);
++        }
++        assert_eq!(&lcd.fb[..2], &[0x1234, 0x5678]);
++        // get scanline: a dummy byte and two of the answer, clocked with the line high
++        lcd.feed(0x45, false);
++        for _ in 0..3 {
++            lcd.feed(0xff, true);
++        }
++        assert_eq!(&lcd.fb[..2], &[0x1234, 0x5678]);
++        // and a write goes on where it stopped when it is told to
++        lcd.feed(0x3c, false);
++        lcd.feed(0xab, true);
++        lcd.feed(0xcd, true);
++        assert_eq!(&lcd.fb[..2], &[0xabcd, 0x5678]);
++    }
++
+     #[test]
+     fn revision_tracks_partial_updates_and_reset() {
+         let mut lcd = Lcd::new();
 diff --git a/crates/fm1-soc/src/lib.rs b/crates/fm1-soc/src/lib.rs
 index bbccae2..94fcbfb 100644
 --- a/crates/fm1-soc/src/lib.rs

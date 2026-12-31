@@ -68,7 +68,7 @@ Crate reads [fm1-base](https://github.com/tidelands/fm1-base)'s mirror and both 
 | Send their screen as they are | 92 | *Live screen built in* |
 | Have a separate Big Screen version by Patrick F. Kellogg | 276 | *Has a Big Screen version*. The firmware's page links to it. |
 | Neither of the above | 316, plus M-VAVE's own V15 | |
-| Crate can add a live screen, see below | 546 of the last two rows, and it can try any other | *Live screen patch available* |
+| Crate can add a live screen, see below | 554 of the last two rows, and it can try any other | *Live screen patch available* |
 
 ### Add live screen (experimental)
 
@@ -79,14 +79,15 @@ Crate reads [fm1-base](https://github.com/tidelands/fm1-base)'s mirror and both 
 A firmware that does not send its screen can get that from Crate while it is installed. On the install screen, under **Add to …**, switch on **Live screen**.
 An update of the firmware starts with the switch as you had it. **My FM-1** says whether the firmware on your FM-1 can get one, and has an **Add live screen** button.
 
-- **546 firmwares have a tested patch,** **KMEN** and **NACHTFAHRT** among them. Each release was played in an emulator next to the original: the picture is
+- **554 firmwares have a tested patch,** **KMEN** and **NACHTFAHRT** among them. Each release was played in an emulator next to the original: the picture is
   right, and without a viewer it looks and sounds as before. While you watch, 22 of them lose some of the MIDI notes they send themselves, and 5 fill their picture
   in as you change pages. Crate says so before it installs one. **Discover → Filters → Live screen patch available** lists them.
 - **Any other firmware: Try it.** A file of your own or a release from today has no patch on the list. On Android, **Try it** on the install screen works out
   where the live screen goes and plays the patched firmware next to the original in Crate's emulator, on your phone. That takes about half a minute. You get the
   switch only if it passes the same test. If not, Crate says why, and installs the firmware as it is. Such a patch was checked on your phone only.
 - **Some can't have one:** the official V15, firmwares that come with M-VAVE's own update loader, and the ones that fail the test. COLD NEON is one of those:
-  its sound breaks up while it sends its screen.
+  its sound breaks up while it sends its screen. **JIANT FM** can't either: it fills its memory to the last bytes, and there is no room for the part that
+  sends the screen. Crate says why on the install screen.
 
 The patch belongs to one exact release, so after an update of a firmware it has to be checked again. Turn a knob or change pages if part of the picture is
 missing: the patch sends what the FM-1 redraws. If **Show live screen** gets no picture and Crate knows which release is on your FM-1, it offers the patch there too.

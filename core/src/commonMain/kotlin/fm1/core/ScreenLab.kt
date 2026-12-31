@@ -16,6 +16,8 @@ interface ScreenLab {
 /** Why this firmware gets no live screen, to go after "No live screen for this one: ". */
 class NoScreen(why: String) : Exception(why)
 
+internal const val NO_ROOM = "it fills its memory to the end, and leaves no room for the part that sends the screen"
+
 /**
  * A live screen for [pkg], worked out and tested here. As with the list, only the very bytes that were tested are installed: [ScreenPatch.result] is their hash.
  * [entryId] and [version]: of the hub's entry, if it is one.
@@ -27,7 +29,11 @@ internal suspend fun makeScreenPatch(lab: ScreenLab, entryId: String?, version: 
     val text = lab.recipe(pkg.raw, newChip, liveSender.size, told)
     val f = text.split(' ')
     val recipe = runCatching { require(f.size == 4); ScreenRecipe.parse(f[0], f[1], f[2], f[3]) }.getOrNull() ?: throw NoScreen("its code was not understood")
-    val built = try { buildLiveScreen(pkg, recipe, liveSender) } catch (e: RuntimeException) { throw NoScreen("its package is laid out in a way Crate does not know (${e.message?.substringAfter(": ") ?: e::class.simpleName})") }
+    val built = try { buildLiveScreen(pkg, recipe, liveSender) } catch (e: RuntimeException) {
+        // (a firmware that fills its part of the flash to the end: JIANT FM does)
+        if (e.message?.endsWith("no room") == true) throw NoScreen(NO_ROOM)
+        throw NoScreen("its package is laid out in a way Crate does not know (${e.message?.substringAfter(": ") ?: e::class.simpleName})")
+    }
     val patched = runCatching { FirmwarePackage.parse(built) }.getOrNull()?.takeIf { it.product == pkg.product && it.ownLoader } ?: throw NoScreen("its package is laid out in a way Crate does not know")
     val letters = lab.check(pkg.raw, built, newChip, told)
     if (!letters.all { it in "mp" }) throw NoScreen("the emulator could not run it")
