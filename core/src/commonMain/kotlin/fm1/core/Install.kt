@@ -158,7 +158,9 @@ class Installer(private val scope: CoroutineScope, val transport: Transport, pri
                 flow = Flow.Preparing(t, "Looking for your FM-1", null)
                 val entry = if (t.listed) catalog()?.entries?.singleOrNull { it.id == t.entryId && it.sha256 == pkg.sha256 && it.product == pkg.product && it.version == t.version } else null
                 val can = !resuming && pkg.ownLoader && entry?.sendsScreen != true
-                val available = (if (can) entry?.patches.orEmpty() else emptyList()).ifEmpty { listOfNotNull(madeScreen(pkg.sha256).takeIf { can }) }
+                // (a file of your own: a patch made here, or the list's when it has these very bytes)
+                val available = (if (can) entry?.patches.orEmpty() else emptyList())
+                    .ifEmpty { listOfNotNull((madeScreen(pkg.sha256) ?: testedScreen(pkg.sha256, pkg.product).takeIf { entry == null }).takeIf { can }) }
                 val (p, portId, product) = port.withLock { probePort(transport, checkScreen = available.isNotEmpty()) }
                 val id = when (p) { is Probe.Running -> p.identity; is Probe.InUpdateMode -> Identity(p.identity ?: "ota-unknown"); else -> null }
                 val open = p is Probe.Running && p.open

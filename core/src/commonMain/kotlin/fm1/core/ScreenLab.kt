@@ -31,7 +31,7 @@ internal suspend fun makeScreenPatch(lab: ScreenLab, entryId: String?, version: 
     val recipe = runCatching { require(f.size == 4); ScreenRecipe.parse(f[0], f[1], f[2], f[3]) }.getOrNull() ?: throw NoScreen("its code was not understood")
     val built = try { buildLiveScreen(pkg, recipe, liveSender) } catch (e: RuntimeException) {
         // (a firmware that fills its part of the flash to the end: JIANT FM does)
-        if (e.message?.endsWith("no room") == true) throw NoScreen(NO_ROOM)
+        if (e.message?.endsWith("room") == true) throw NoScreen(NO_ROOM)
         throw NoScreen("its package is laid out in a way Crate does not know (${e.message?.substringAfter(": ") ?: e::class.simpleName})")
     }
     val patched = runCatching { FirmwarePackage.parse(built) }.getOrNull()?.takeIf { it.product == pkg.product && it.ownLoader } ?: throw NoScreen("its package is laid out in a way Crate does not know")

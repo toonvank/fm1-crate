@@ -16,8 +16,11 @@ says whether the firmware on it can get a live screen, and if not, why.
 **Any other firmware: Crate tries to make one itself.** A file of your own, or a release that came out today, has no patch on the list. On Android, *Try it* on the
 install screen works out where the live screen goes and then plays the patched firmware next to the original in Crate's emulator, on your phone, in about half a
 minute. You get the switch only if it is as good as the original. If not, Crate says why and installs it as it is. Nothing is sent to the FM-1 before you press
-Install, and such a patch is marked as checked on your phone only. For 36 releases that were tried before and can't have one, Crate says why at once. COLD NEON is one: its sound breaks up while it sends. JIANT FM is another:
+Install, and such a patch is marked as checked on your phone only. For 44 releases that were tried before and can't have one, Crate says why at once. COLD NEON is one: its sound breaks up while it sends. JIANT FM is another:
 it fills its memory to the last bytes, and leaves no room for the part that sends the screen.
+
+**A file you pick yourself gets the tested patch too,** when the list has exactly that file. Melodee, FMDj and four more have their own installer page, so
+Crate does not install them from Discover. Download their file, choose *Install a .fwsc file*, and the switch is there.
 
 **No more white dots at the left edge in Try.** FIZZ, EVIL GENIUS and MEDIEVAL MONSTERS SOUNDS ask the display which line it is drawing. The emulator took
 what they send for that as a pixel. A real display does not.

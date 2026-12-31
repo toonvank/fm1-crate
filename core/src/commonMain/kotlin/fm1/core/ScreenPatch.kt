@@ -105,6 +105,9 @@ fun useScreenPatches(text: String?) {
 internal val screenPatches get() = known.patches
 internal val patchedReleases get() = known.releases
 
+/** The tested patch for exactly these bytes, whatever name the list has for them: for a file you picked yourself. */
+internal fun testedScreen(sha256: String, product: String): ScreenPatch? = known.offered.firstOrNull { it.original == sha256 && it.product == product }
+
 val CatalogEntry.screenPatch: ScreenPatch? get() = known.originals[id to sha256]?.takeIf {
     it.product == product && it.version == version &&
         "m-vave-fm-1" in devices && installable && !sendsScreen

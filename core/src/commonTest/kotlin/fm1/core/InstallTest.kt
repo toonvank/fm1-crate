@@ -103,6 +103,31 @@ class InstallTest {
     }
 
     /** No live screen on the list: Crate makes one here and tries it, and offers the switch only after that. What goes on the FM-1 is what was tried. */
+    @Test fun aFileThatWasTestedGetsItsPatchFromTheList() = runTest {
+        val pkg = LayoutFixture.build("FM-1_4711", 0x900); val fx = LayoutFixture
+        val f = listOf(fx.senderAt, fx.place, fx.place, fx.place + 8).map { it.toString(16) }.let { listOf(it[0], "-", "${it[1]}.${it[2]}.${it[3]}.45.0", "1c1a810.1c1a7d0") }
+        val result = sha256Hex(buildLiveScreen(pkg, ScreenRecipe.parse(f[0], f[1], f[2], f[3]), liveSender))
+        fun list(product: String) = "crate-live-screen 1 ${sha256Hex(liveSender)} ${screenPatchesAt + 1}\nshared FM-1_900\nelsewhere 3 $product ${pkg.sha256} $result ${f.joinToString(" ")}\n"
+        val mine = Target("Mine", null, null, "any", false)
+        try {
+            // (another firmware's line: not these bytes' own)
+            useScreenPatches(list("FM-1_4712"))
+            rig("FM-1_015").let { r -> r.installer.prepare(mine) { pkg.raw }; until("asked") { r.installer.flow is Flow.Confirm }; assertEquals(emptyList(), (r.installer.flow as Flow.Confirm).options) }
+            useScreenPatches(list("FM-1_4711"))
+            val r = rig("FM-1_015"); r.host.lab = object : ScreenLab {
+                override suspend fun recipe(pkg: ByteArray, newChip: Boolean, senderSize: Int, at: (Float) -> Unit): String = fail("the list has it")
+                override suspend fun check(original: ByteArray, patched: ByteArray, newChip: Boolean, at: (Float) -> Unit): String = fail("the list has it")
+            }
+            r.installer.prepare(mine) { pkg.raw }; until("asked") { r.installer.flow is Flow.Confirm }
+            val c = r.installer.flow as Flow.Confirm
+            assertFalse(c.canMake); assertEquals(listOf(PatchKind.LIVE_SCREEN), c.options.map { it.kind }); assertFalse(c.problems.any { "Nobody else" in it.message })
+            if (!c.options.single().on) r.installer.toggle(PatchKind.LIVE_SCREEN)
+            r.installer.confirm(); until("done") { r.installer.flow is Flow.Finished }
+            val done = r.installer.flow as Flow.Finished
+            assertEquals(UpdateResult.Success("FM-1_4711", true), done.result); assertEquals(result, sha256Hex(done.pkg.raw)); assertTrue(r.host.history.last().hasScreenPatch)
+        } finally { useScreenPatches(null) }
+    }
+
     @Test fun makesALiveScreenWhenAskedTo() = runTest {
         val pkg = LayoutFixture.build("FM-1_4711", 0x900); val fx = LayoutFixture
         val text = listOf(fx.senderAt, fx.place, fx.place, fx.place + 8).map { it.toString(16) }.let { "${it[0]} - ${it[1]}.${it[2]}.${it[3]}.45.0 1c1a810.1c1a7d0" }

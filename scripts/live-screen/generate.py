@@ -26,8 +26,9 @@ SENDER = "9983b6608aa63731128b7c02ce9b0f562ab1e6f7f288844ee6734a7cc6fce5e3"
 
 
 def fits(e):
-    """Crate's own rules (CatalogEntry.screenPatch)."""
-    return (e.get("sha256") and "m-vave-fm-1" in e["devices"] and not e.get("externalInstall") and not e.get("linkOnly")
+    """Crate's own rules (CatalogEntry.screenPatch), but for one: a firmware that Crate leaves to its own installer page is in the list too, for whoever picks
+    its file (testedScreen)."""
+    return (e.get("sha256") and "m-vave-fm-1" in e["devices"]
             and re.fullmatch(r"FM-1_[0-9]+", e.get("product") or "") and not re.fullmatch(r"FM-1_01[0-6]", e["product"]))
 
 
@@ -87,6 +88,8 @@ internal val liveSender = (
                    'internal val screenRefusals = """\n' + "\n".join(refused) + '\n"""\n')
     LIST.parent.mkdir(exist_ok=True)
     LIST.write_text(f"crate-live-screen 1 {SENDER} {at}\nshared {' '.join(shared)}\n" + "\n".join(patches + refused) + "\n")
+    elsewhere = sum(1 for e in entries.values() if e.get("sha256") in passed and fits(e) and (e.get("externalInstall") or e.get("linkOnly")))
+    print(f"{elsewhere} of the offered are for a file you pick yourself (the firmware has its own installer page)")
     print(f"{len(refused)} refused; {len(patches)} releases, {sum(not line.endswith((' x', ' 0')) for line in patches)} of them offered; {OUT.stat().st_size} bytes")
 
 

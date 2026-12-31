@@ -81,7 +81,8 @@ An update of the firmware starts with the switch as you had it. **My FM-1** says
 
 - **554 firmwares have a tested patch,** **KMEN** and **NACHTFAHRT** among them. Each release was played in an emulator next to the original: the picture is
   right, and without a viewer it looks and sounds as before. While you watch, 22 of them lose some of the MIDI notes they send themselves, and 5 fill their picture
-  in as you change pages. Crate says so before it installs one. **Discover → Filters → Live screen patch available** lists them.
+  in as you change pages. Crate says so before it installs one. **Discover → Filters → Live screen patch available** lists them. Six more have a tested
+  patch for when you pick their file yourself: firmwares with their own installer page, Melodee among them.
 - **Any other firmware: Try it.** A file of your own or a release from today has no patch on the list. On Android, **Try it** on the install screen works out
   where the live screen goes and plays the patched firmware next to the original in Crate's emulator, on your phone. That takes about half a minute. You get the
   switch only if it passes the same test. If not, Crate says why, and installs the firmware as it is. Such a patch was checked on your phone only.
