@@ -95,6 +95,18 @@ class Fm1 extends AudioWorkletProcessor {
         else if (m.type === "resume") this.paused = false;
         else if (m.type === "key") this.x.fm1_key(m.id, m.down ? 1 : 0);
         else if (m.type === "enc") this.x.fm1_enc(m.enc, m.clicks);
+        else if (m.type === "state") {     // FM-1 Crate: for the worker that finds out what a finger means
+          const n = this.x.fm1_state();
+          const state = n ? new Uint8Array(this.x.memory.buffer, this.x.fm1_state_ptr(), n).slice() : null;
+          this.port.postMessage({ type: "state", to: m.to, state }, state ? [state.buffer] : []);
+        }
+        else if (m.type === "go-on") {     // FM-1 Crate: from the state of another, which played in a context with less room
+          const p = this.x.fm1_alloc(m.state.byteLength);
+          new Uint8Array(this.x.memory.buffer, p, m.state.byteLength).set(m.state);
+          this.x.fm1_go_on(p, m.state.byteLength);
+          this.paused = false;
+          this.port.postMessage({ type: "went-on" });
+        }
         else if (m.type === "pot") this.x.fm1_pot(m.value);
         else if (m.type === "midi") for (const b of m.bytes) this.x.fm1_midi(b);
         else if (m.type === "analog") this.x.fm1_analog(m.idx, m.value);   // SMK-37: pads, faders, wheels
@@ -157,7 +169,9 @@ class Fm1 extends AudioWorkletProcessor {
     this.timedStarved = 0;              // and the audio blocks the firmware left unfilled by then
     this.board = x.fm1_board();         // 0 the FM-1, 1 the SMK-37 (the package says which)
     this.seq = m.seq;
-    this.paused = false;
+    this.paused = !!m.wait;
+    // FM-1 Crate: the wall clock against the audio's, whose lead grows each time the sound stopped for want of it
+    this.drops = 0; this.lead = Infinity; this.leadWas = null; this.leadAt = now();
     this.snapshots = [];
     this.flashRevision = x.fm1_flash_revision();
     this.observedRevision = this.flashRevision;
@@ -211,6 +225,11 @@ class Fm1 extends AudioWorkletProcessor {
     const n = out[0].length;
     const playing = this.playing;       // (the worst quantum: of those once audio played)
     const t0 = now();
+    this.lead = Math.min(this.lead, t0 - currentTime * 1000);
+    if (t0 - this.leadAt > 400) {
+      if (this.leadWas !== null && this.lead - this.leadWas > 4 && this.lead - this.leadWas < 2000 && playing) this.drops++;
+      this.leadWas = this.lead; this.lead = Infinity; this.leadAt = t0;
+    }
     let have;
     try {
       have = x.fm1_render(n, this.budget);
@@ -254,7 +273,7 @@ class Fm1 extends AudioWorkletProcessor {
       if (pads) transfer.push(pads.buffer);
       // Report the preceding interval: its final postMessage is included in its timing.
       const ms = x.fm1_ms(), idle = x.fm1_idle_ms?.() ?? 0, starved = x.fm1_starved?.() ?? 0;
-      this.port.postMessage({ type: "frame", seq: this.seq, lcd, leds, ms,
+      this.port.postMessage({ type: "frame", seq: this.seq, lcd, leds, ms, mhz: this.mhz, drops: this.drops,
         short: this.short, halted: x.fm1_halted(), jit: this.jit, pads, playing: this.playing,
         busy: this.lastTiming?.busy ?? 0, worst: this.lastTiming?.worst ?? 0,
         emulated: this.lastTiming?.emulated ?? 0, idle: this.lastTiming?.idle ?? 0, starved: this.lastTiming?.starved ?? 0,
@@ -266,6 +285,10 @@ class Fm1 extends AudioWorkletProcessor {
       this.lastTiming = { busy: this.busy + took, worst: playing ? Math.max(this.worst, took) : this.worst,
         emulated: ms - this.timedMs, idle: idle - this.timedIdle, starved: starved - this.timedStarved,
         quanta: this.reportCalls, frames: this.reportFrames / this.reportCalls };
+      if (this.playing) {
+        const mhz = x.fm1_clock(this.lastTiming.busy, this.reportFrames / sampleRate * 1000, this.drops);
+        if (mhz !== this.mhz) { this.mhz = mhz; this.budget = budgets(mhz, n).play; }
+      }
       this.timedMs = ms;
       this.timedIdle = idle;
       this.timedStarved = starved;
