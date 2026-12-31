@@ -2,10 +2,23 @@
 
 ## Next
 
-**A live screen for 358 firmwares instead of 20.** *Add live screen* now works with every release on The Firmware Hub that passed the same test in an emulator:
-the picture is right, and without a viewer the firmware looks and sounds as before. 96 of them lose some of the MIDI notes they send while you watch the screen, and
-Crate tells you before it patches one. Skiff, h1 and Radio To Drone are no longer offered, because they did not pass. A patch you already have stays recognised.
-Not yet tested on a real FM-1.
+**A live screen that works on a real FM-1, for 546 firmwares.** The patches of 0.6.0 sent nothing on a real FM-1: they read two USB registers that the chip
+only lets you write. That was not visible in the emulator. The new ones are told where each firmware keeps its USB packets, and KMEN's has shown its screen on
+a real FM-1. Every one of the 546 passed the same test in an emulator: the picture is right, and without a viewer the firmware looks and sounds as before.
+22 of them lose some of the MIDI notes they send while you watch the screen, 5 fill their picture in as you change pages. Crate says so before it installs one.
+A patch of 0.6.0 is recognised on your FM-1, and Crate offers the new one.
+
+**Live screen is a switch on the install screen.** Under *Add to …*, on or off before you install. An update starts with the switch as you had it. *My FM-1* always
+says whether the firmware on it can get a live screen, and if not, why.
+
+**Any other firmware: Crate tries to make one itself.** A file of your own, or a release that came out today, has no patch on the list. On Android, *Try it* on the
+install screen works out where the live screen goes and then plays the patched firmware next to the original in Crate's emulator, on your phone, in about half a
+minute. You get the switch only if it is as good as the original. If not, Crate says why and installs it as it is. Nothing is sent to the FM-1 before you press
+Install, and such a patch is marked as checked on your phone only.
+
+**Leave M-VAVE's FM1 Open without M-VAVE's page.** FM1 Open and the 16 firmwares built on it only make way for the official V15. Crate now asks for that the way
+M-VAVE's own page does, installs V15, puts V15's own sounds back, and then installs the firmware you picked. Tested with real FM1 Open firmwares in the emulator
+up to the restart into V15's update loader, and the sounds with the real V15. Not yet tried on a real FM-1.
 
 ## 0.6.0 (31 December 2026)
 

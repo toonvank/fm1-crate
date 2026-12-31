@@ -155,6 +155,14 @@ pub extern "system" fn Java_com_toonvank_crate_Emulator_workAt(_: JNIEnv, _: JCl
 #[no_mangle]
 pub extern "system" fn Java_com_toonvank_crate_Emulator_workStop(_: JNIEnv, _: JClass, w: jlong) { unsafe { work(w) }.stop.store(true, Ordering::Relaxed); }
 
+/// On a thread of its own with room to work in: the one that calls has the small stack of a Java thread.
+fn roomy(f: impl FnOnce() -> Result<String, String> + Send) -> std::thread::Result<Result<String, String>> {
+    std::thread::scope(|s| match std::thread::Builder::new().name("fm1-screen".into()).stack_size(16 << 20).spawn_scoped(s, f) {
+        Ok(t) => t.join(),
+        Err(_) => Ok(Err("the phone has no memory left for it".into())),
+    })
+}
+
 /// "+" and the answer, or "-" and why not.
 fn told(env: &mut JNIEnv, r: std::thread::Result<Result<String, String>>) -> jstring {
     let s = match r { Ok(Ok(s)) => format!("+{s}"), Ok(Err(e)) => format!("-{e}"), Err(_) => "-the emulator could not run it".into() };
@@ -165,7 +173,8 @@ fn told(env: &mut JNIEnv, r: std::thread::Result<Result<String, String>>) -> jst
 #[no_mangle]
 pub extern "system" fn Java_com_toonvank_crate_Emulator_screenRecipe(mut env: JNIEnv, _: JClass, pkg: JByteArray, new_chip: jboolean, size: jint, w: jlong) -> jstring {
     let Ok(bytes) = env.convert_byte_array(&pkg) else { return std::ptr::null_mut() };
-    let r = catch_unwind(AssertUnwindSafe(|| crate::screen::recipe(&bytes, new_chip != 0, size.max(0) as usize, unsafe { work(w) })));
+    let w = unsafe { work(w) };
+    let r = roomy(|| crate::screen::recipe(&bytes, new_chip != 0, size.max(0) as usize, w));
     told(&mut env, r)
 }
 
@@ -173,7 +182,8 @@ pub extern "system" fn Java_com_toonvank_crate_Emulator_screenRecipe(mut env: JN
 #[no_mangle]
 pub extern "system" fn Java_com_toonvank_crate_Emulator_screenCheck(mut env: JNIEnv, _: JClass, original: JByteArray, patched: JByteArray, new_chip: jboolean, w: jlong) -> jstring {
     let (Ok(a), Ok(b)) = (env.convert_byte_array(&original), env.convert_byte_array(&patched)) else { return std::ptr::null_mut() };
-    let r = catch_unwind(AssertUnwindSafe(|| crate::screen::check(&a, &b, new_chip != 0, unsafe { work(w) })));
+    let w = unsafe { work(w) };
+    let r = roomy(|| crate::screen::check(&a, &b, new_chip != 0, w));
     told(&mut env, r)
 }
 
