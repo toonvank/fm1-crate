@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Package reviewed pairs of original and screen-enabled builds as small, pinned deltas.
+"""Write what the emulator test passed into the app, and into the list the app gets online.
 
-Usage: generate.py catalog.json originals/ tested/ live.bin ID [ID ...]   (@FILE: the ids in it, one per line)
-An id with +m sends fewer MIDI notes of its own while its screen is watched; Crate says so before it patches.
---withdraw ID: no longer offered, only recognised on an FM-1 that has it.
-The two directories hold SHA256.fwsc and SHA256[:12].fwsc respectively, both
-named for the original. Only pass builds that passed the emulator checks.
-No firmware downloads, arbitrary package patching or device access here.
+Usage: generate.py catalog.json passed.json live.bin
+passed.json: {original SHA-256: [the tested package's SHA-256, recipe, letters]}, from update.py. A recipe has places, no code (ScreenRecipe.parse in
+ScreenBuild.kt). Letters: m, sends fewer MIDI notes of its own while watched; p, its picture comes in parts. Crate tells both before it patches.
+Releases from earlier lists stay as "x": no longer offered, but an FM-1 may still have one of them, and Crate knows it by its hash. "0": the same, made
+with the sender of Crate 0.6.0 and before, which never sent anything on an FM-1.
+No firmware downloads, package patching or device access here.
 """
 import argparse
 from collections import Counter
@@ -15,70 +15,43 @@ import json
 from pathlib import Path
 import re
 import textwrap
+import time
 
 SHARED = {"FM-1_900", "FM-1_950", "FM-1_953"}      # also when the catalogue has only one of them left
-OUT = Path(__file__).resolve().parents[2] / "core/src/commonMain/kotlin/fm1/core/ScreenPatchData.kt"
+ROOT = Path(__file__).resolve().parents[2]
+OUT = ROOT / "core/src/commonMain/kotlin/fm1/core/ScreenPatchData.kt"
+LIST = ROOT / "live-screen/patches.txt"
+SENDER = "9983b6608aa63731128b7c02ce9b0f562ab1e6f7f288844ee6734a7cc6fce5e3"
 
 
-def sha(b):
-    return hashlib.sha256(b).hexdigest()
-
-
-def product(b):
-    return "".join(chr((b[i*48+47] - i - 1) & 255) for i in range(20) if b[i*48+47] != 125)
-
-
-def recipe(e, originals, tested, code):
-    h = e["sha256"]
-    a = (originals / f"{h}.fwsc").read_bytes()
-    b = (tested / f"{h[:12]}.fwsc").read_bytes()
-    if (sha(a) != h or len(a) != len(b) or len(a) != e["size"]
-            or product(a) != e["product"] or product(b) != e["product"]
-            or e.get("externalInstall") or e.get("linkOnly") or e.get("chip") != "new"
-            or not re.fullmatch(r"FM-1_[0-9]+", e["product"]) or re.fullmatch(r"FM-1_01[0-6]", e["product"])
-            or b"FELUCCA-LOADER-1" not in a[0x93014:]):
-        raise ValueError(f"{e['id']}: incompatible package")
-    # This layout puts the same sender in unused, FF-filled application space.
-    # XOR differences let every package share its bytes. No boot, marker or loader changes.
-    delta = bytearray(x ^ y for x, y in zip(a, b))
-    sender = bytes(x ^ 255 for x in code)
-    at = delta.find(sender)
-    if (at < 0x4414 or at + len(sender) >= 0x93014 or any(delta[4:0x45])
-            or any(delta[0x47:0x4414]) or any(delta[0x93014:])):
-        raise ValueError(f"{e['id']}: unexpected layout")
-    delta[at:at+len(sender)] = bytes(len(sender))
-    spans = []
-    for i, x in enumerate(delta):
-        if x:
-            if not spans or i > spans[-1][1] + 3:
-                spans.append([i, i])
-            spans[-1][1] = i+1
-    if sum(j-i for i, j in spans) > 96:
-        raise ValueError(f"{e['id']}: unexpected changes outside the sender")
-    edits = ",".join(f"{i:x}:{delta[i:j].hex()}" for i, j in spans)
-    fields = [e["id"], e["version"], e["product"]]
-    if not all(re.fullmatch(r"[\w.+-]+", x) for x in fields):
-        raise ValueError(fields)
-    return " ".join([*fields, h, sha(b), f"{at:x}", edits])
+def fits(e):
+    """Crate's own rules (CatalogEntry.screenPatch)."""
+    return (e.get("sha256") and "m-vave-fm-1" in e["devices"] and not e.get("externalInstall") and not e.get("linkOnly")
+            and re.fullmatch(r"FM-1_[0-9]+", e.get("product") or "") and not re.fullmatch(r"FM-1_01[0-6]", e["product"]))
 
 
 def main():
-    p = argparse.ArgumentParser(description=__doc__, fromfile_prefix_chars="@")
-    for arg in ("catalog", "originals", "tested", "sender"):
+    p = argparse.ArgumentParser(description=__doc__)
+    for arg in ("catalog", "passed", "sender"):
         p.add_argument(arg, type=Path)
-    p.add_argument("ids", nargs="+")
-    p.add_argument("--withdraw", action="append", default=[])
     args = p.parse_args()
     entries = {e["id"]: e for e in json.loads(args.catalog.read_text())["firmwares"]}
     code = args.sender.read_bytes()
-    if sha(code) != "a351330a7778ce42f0752fdc096a57054d978b6e46b181d5fffc1510b5e1c883":
+    if hashlib.sha256(code).hexdigest() != SENDER:
         raise ValueError("Recheck the sender and re-test the builds before changing it")
-    patches = [recipe(entries[i.removesuffix("+m")], args.originals, args.tested, code) + (" m" if i.endswith("+m") else "") for i in sorted(set(args.ids))]
-    # Releases from before stay: an FM-1 may still have one of them, and Crate knows it by its hash.
-    new = {line.split(" ")[3] for line in patches}
-    before = re.findall(r"^\S+ \S+ FM-1_\d+ [0-9a-f]{64} .*$", OUT.read_text(), re.M)
-    kept = [line for line in before if line.split(" ")[3] not in new]
-    patches = sorted(patches + [" ".join([*line.split(" ")[:7], "x"]) if line.split(" ")[0] in args.withdraw else line for line in kept])
+    passed = json.loads(args.passed.read_text())
+    patches = []
+    for e in entries.values():
+        if e.get("sha256") in passed and fits(e):
+            result, recipe, letters = passed[e["sha256"]]
+            fields = [e["id"], e["version"], e["product"], e["sha256"], result, *recipe.split(" ")]
+            if not all(re.fullmatch(r"[\w.+-]+", x) for x in fields[:3]) or not re.fullmatch(r"[0-9a-f]+ [-0-9a-f,]+ [0-9a-f.;]+ [0-9a-f]+\.[0-9a-f]+", recipe) or result == e["sha256"]:
+                raise ValueError(fields)
+            patches.append(" ".join([*fields, letters]).strip())
+    # Releases from before stay known. An "x" has no recipe.
+    new = {line.split(" ")[4] for line in patches}
+    before = re.findall(r"^\S+ \S+ FM-1_\d+ [0-9a-f]{64} [0-9a-f]{64} .*$", OUT.read_text(), re.M)
+    patches = sorted(patches + [" ".join([*line.split(" ")[:5], "0" if line.endswith(" 0") else "x"]) for line in before if line.split(" ")[4] not in new])
     # Several firmwares answer with these USB codes, so a code alone does not say which one it is.
     codes = Counter(e.get("product") for e in entries.values() if "m-vave-fm-1" in e["devices"])
     shared = sorted({c for c, n in codes.items() if c and n > 1} | SHARED)
@@ -88,6 +61,7 @@ def main():
         if sum(map(len, parts[-1])) + len(line) > 50_000:
             parts.append([])
         parts[-1].append(line)
+    at = time.strftime("%Y%m%d%H%M", time.gmtime())
     header = """// Generated by scripts/live-screen/generate.py. Source of the USB sender: scripts/live-screen/live.c.
 package fm1.core
 
@@ -97,9 +71,12 @@ internal val liveSender = (
     table = ",\n".join('"""\n' + "\n".join(part) + '\n"""' for part in parts)
     OUT.write_text(header + data + "\n).hexToByteArray()\n\n"
                    "internal val sharedProducts = setOf(\n" + "\n".join(textwrap.wrap(", ".join(f'"{c}"' for c in shared), 140, initial_indent="    ", subsequent_indent="    ")) + "\n)\n\n"
-                   "/** id, version, USB code, the original's hash, the result's hash, where the sender goes, what else changes; m: loses MIDI while watched, x: withdrawn. */\n"
+                   f"internal const val screenPatchesAt = {at}L\n\n"
+                   "/** A line each: ScreenPatch.parse. */\n"
                    "internal val screenPatchTable = listOf(\n" + table + "\n)\n")
-    print(f"{len(patches)} exact releases, {len(code)} shared bytes")
+    LIST.parent.mkdir(exist_ok=True)
+    LIST.write_text(f"crate-live-screen 1 {SENDER} {at}\nshared {' '.join(shared)}\n" + "\n".join(patches) + "\n")
+    print(f"{len(patches)} releases, {sum(not line.endswith((' x', ' 0')) for line in patches)} of them offered; {OUT.stat().st_size} bytes")
 
 
 if __name__ == "__main__":

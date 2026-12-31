@@ -227,11 +227,14 @@ val Identity.canTryMirror get() = fm1Running && !isStock
 
 private enum class Speaks { BASE, BIG1, BIG2, ADDED }
 
+/** What came in while there is no picture yet: messages in all, and those with a picture in them. */
+class Heard { var asked = 0; var messages = 0; var live = 0 }
+
 /**
  * Asks for the display in each of the four ways until one is answered, and stays with that one. Runs until the viewer is closed or the
  * cable is lost. [draw] consumes the shared ARGB buffer synchronously.
  */
-suspend fun mirrorScreen(transport: Transport, expected: Identity, patched: Boolean = false, draw: (IntArray) -> Unit) {
+suspend fun mirrorScreen(transport: Transport, expected: Identity, patched: Boolean = false, clock: TimeSource = TimeSource.Monotonic, heardSoFar: Heard = Heard(), draw: (IntArray) -> Unit) {
     check(expected.canTryMirror) { "M-VAVE's own firmware does not send its screen." }
     check(!severalFm1(transport.list())) { MULTIPLE }
     val link = transport.open(2000, ::looksFm1) ?: throw LinkLost("Cannot open the FM-1. Close other MIDI apps and check again.")
@@ -243,7 +246,7 @@ suspend fun mirrorScreen(transport: Transport, expected: Identity, patched: Bool
         val base = MirrorDisplay()
         val big = BigScreen()
         val added = AddOn()
-        val start = TimeSource.Monotonic.markNow()
+        val start = clock.markNow()
         val candidate = expected.mightHavePatch()
         var asks = if (patched || candidate) 3 else 0
         var answered = false
@@ -260,9 +263,10 @@ suspend fun mirrorScreen(transport: Transport, expected: Identity, patched: Bool
             val msg = link.receive(35)
             val now = start.elapsedNow().inWholeMilliseconds
             if (msg != null) {
+                heardSoFar.messages++
                 val got = big.apply(msg)
                 if (got == BigScreen.Got.NOTHING && (speaks == null || speaks == Speaks.ADDED) && added.apply(msg)) {
-                    speaks = Speaks.ADDED; heard = now
+                    speaks = Speaks.ADDED; heard = now; heardSoFar.live++
                     if (added.painted) { added.painted = false; if (changed < 0) changed = now }
                 } else if (got == BigScreen.Got.NOTHING) {
                     val f = if (speaks == null || speaks == Speaks.BASE) runCatching { Frame.decode(msg) }.getOrNull() else null
@@ -289,25 +293,28 @@ suspend fun mirrorScreen(transport: Transport, expected: Identity, patched: Bool
             // Ask all four ways twice before offering anything. A partial reply, or a previously
             // installed patch waiting for the next redraw, never calls for a reinstall.
             val silent = candidate && !patched && speaks == null && !answered
-            if (drawn < 0 && now >= (if (silent) 1400 else 4500)) {
+            // A firmware with the patch says nothing until it paints, which may take until somebody touches it.
+            if (drawn < 0 && now >= (if (silent) 1400 else if (patched) 120_000 else 4500)) {
                 val port = link.desc?.id
                 val product = if (silent && port != null) screenProduct(link, expected) else null
                 val source = if (product != null && port != null) ScreenSource(port, expected, product) else null
                 throw NoScreenData(source)
             }
             // Big Screen 1 and the add-on say nothing while the display stands still. A cable that is pulled out ends the loop by itself.
-            check(speaks == Speaks.BIG1 || speaks == Speaks.ADDED || now - heard < 5500) { "Screen updates stopped. Check the USB connection." }
+            check(speaks == Speaks.BIG1 || speaks == Speaks.ADDED || (speaks == null && patched) || now - heard < 5500) { "Screen updates stopped. Check the USB connection." }
             val wait = now - sent
             when (speaks) {
                 null -> when {
-                    patched && now < 1500 && wait >= 100 -> { link.send(AddOn.hello); sent = now }
+                    // Its request holds only until another message, so the other ways to ask would hide it.
+                    patched -> if (wait >= (if (now < 1500) 100 else 300)) { link.send(AddOn.hello); heardSoFar.asked++; sent = now }
                     wait >= (if (silent) 140 else 350) -> { ask(); sent = now }
                 }
                 Speaks.BASE -> if (wait >= 1500 || (base.gap && wait >= 500)) {
                     if (base.gap || now - heard > 3000) { base.refreshed(); request(2) } else request(1)
                     sent = now
                 }
-                Speaks.ADDED -> if (wait >= 100) { link.send(AddOn.hello); sent = now }
+                // Some firmwares read one message each time they have painted: asked more often, they would still be at it long after the viewer is closed.
+                Speaks.ADDED -> if (wait >= 300) { link.send(AddOn.hello); sent = now }
                 Speaks.BIG1 -> if (wait >= 1000) { link.send(BigScreen.hello1(false)); sent = now }
                 Speaks.BIG2 -> if (wait >= 1000 || again) { link.send(BigScreen.hello2(again)); again = false; sent = now }
             }
@@ -315,8 +322,12 @@ suspend fun mirrorScreen(transport: Transport, expected: Identity, patched: Bool
             if (msg != null) yield()
         }
     } finally {
-        // Big Screen stops by itself 3 seconds after the last time it was asked, the add-on after 0.8.
-        if (asked && (speaks == null || speaks == Speaks.BASE)) withContext(NonCancellable) { runCatching { withTimeout(500) { request(0) } } }
+        // Big Screen stops by itself 3 seconds after the last time it was asked. The add-on does after 0.8, and at once when it hears anything else.
+        if (asked) withContext(NonCancellable) { runCatching { withTimeout(500) { when (speaks) {
+            null, Speaks.BASE -> request(0)
+            Speaks.ADDED -> link.send(Identity.request())
+            else -> {}
+        } } } }
         runCatching { link.close() }
     }
 }

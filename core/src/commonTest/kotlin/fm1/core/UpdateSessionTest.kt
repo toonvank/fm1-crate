@@ -1,5 +1,7 @@
 package fm1.core
 
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.*
 import kotlin.test.*
@@ -217,5 +219,11 @@ class ProbeTest {
         assertIs<Probe.InUpdateMode>(probeDevice(loader))
         val silent = MockFm1(backgroundScope, pkg).also { it.unitSilent = true; it.start() }
         assertEquals(Probe.Silent, probeDevice(silent))
+        // Guru-600 is there after 0.3 seconds, and answers after 7.
+        val slow = MockFm1(backgroundScope, pkg, "FM-1_600600").also { it.unitSilent = true; it.start() }
+        backgroundScope.launch { delay(7500); slow.unitSilent = false }
+        assertEquals(Probe.Running(Identity("FM-1_600600")), probeDevice(slow))
+        val locked = object : Transport by running { override suspend fun open(timeoutMs: Long, match: (DeviceDesc) -> Boolean): SysexLink? { delay(timeoutMs); return null } }
+        assertEquals(Probe.Locked, probeDevice(locked))
     }
 }

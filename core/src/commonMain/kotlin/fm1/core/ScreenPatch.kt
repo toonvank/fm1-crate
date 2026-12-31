@@ -1,68 +1,108 @@
 package fm1.core
 
+import kotlin.concurrent.Volatile
+
 /**
- * One exact release and its tested result. Crate never constructs a patch from a USB name,
- * guesses at offsets or takes executable code from the screen compatibility list.
+ * One exact release and its tested result. Crate never constructs a patch from a USB name, guesses at offsets or takes executable code from a list:
+ * the list has places and hashes, the code is in the app ([buildLiveScreen]), and only the very bytes that were tested are ever installed.
  */
 class ScreenPatch internal constructor(
     val entryId: String, val version: String, val product: String,
-    val original: String, val result: String, private val senderAt: Int,
-    private vararg val edits: Pair<Int, String>,
+    val original: String, val result: String, private val recipe: ScreenRecipe?,
     /** The picture takes the USB connection's time, and this firmware then drops notes of its own. */
     val losesMidi: Boolean = false,
-    /** Not any more when a later test failed. It is still recognised on an FM-1 that has it. */
-    internal val offered: Boolean = true,
+    /** It repaints only what changes: parts of the picture come when a page is changed. */
+    val inParts: Boolean = false,
+    /** False: made with a sender that worked in the emulator but never on an FM-1 (up to Crate 0.6.0: it read registers that are write-only). */
+    val sends: Boolean = true,
 ) {
+    /** Not any more when a later test failed. It is still recognised on an FM-1 that has it. */
+    internal val offered get() = recipe != null
+
     internal fun apply(pkg: FirmwarePackage): FirmwarePackage {
-        if (pkg.sha256 != original || pkg.product != product || !pkg.ownLoader || Preflight.isStockProduct(product))
+        if (recipe == null || pkg.sha256 != original || pkg.product != product || !pkg.ownLoader || Preflight.isStockProduct(product))
             throw VerifyException("The original firmware does not match the live screen patch. Nothing was written.")
-        val out = pkg.raw.copyOf()
-        fun change(at: Int, bytes: ByteArray, fill: Int = 0) {
-            // Only package checksums and the application can change. Preserve the boot area and loader.
-            val end = at + bytes.size
-            require(at >= 0 && end <= out.size && (end <= 4 || at == 0x45 && end <= 0x47 || at >= 0x4414 && end <= 0x93014))
-            for (i in bytes.indices) out[at+i] = (out[at+i].toInt() xor bytes[i].toInt() xor fill).toByte()
-        }
-        change(senderAt, liveSender, 255)
-        for ((at, hex) in edits) change(at, hex.hexToByteArray())
-        val patched = FirmwarePackage.parse(out)
-        if (patched.sha256 != result || patched.product != product || !patched.ownLoader)
+        val patched = try { FirmwarePackage.parse(buildLiveScreen(pkg, recipe, liveSender)) } catch (e: RuntimeException) { null }
+        if (patched == null || patched.sha256 != result || patched.product != product || !patched.ownLoader)
             throw VerifyException("The live screen patch failed verification. Nothing was written.")
         return patched
     }
 
+    /** The same, no longer offered. */
+    internal fun known() = if (offered) ScreenPatch(entryId, version, product, original, result, null, sends = sends) else this
+
     internal companion object {
-        /** A line of [screenPatchTable]. */
+        /** A line of [screenPatchTable]: id, version, USB code, both hashes, then the recipe and its letters, or "x" for one that is only recognised, "0" if it never worked. */
         fun parse(line: String): ScreenPatch {
             val f = line.split(' ')
-            require(f.size == 7 || f.size == 8 && f[7] in setOf("m", "x")) { line }
-            val edits = f[6].split(',').map { val (at, hex) = it.split(':'); at.toInt(16) to hex }
-            return ScreenPatch(f[0], f[1], f[2], f[3], f[4], f[5].toInt(16), *edits.toTypedArray(), losesMidi = f.getOrNull(7) == "m", offered = f.getOrNull(7) != "x")
+            val hash = Regex("[0-9a-f]{64}")
+            require(f.size >= 6 && hash.matches(f[3]) && hash.matches(f[4]) && f[3] != f[4] && Regex("FM-1_[0-9]+").matches(f[2])) { line }
+            if (f.size == 6 && (f[5] == "x" || f[5] == "0")) return ScreenPatch(f[0], f[1], f[2], f[3], f[4], null, sends = f[5] == "x")
+            val letters = f.getOrElse(9) { "" }
+            require(f.size in 9..10 && letters.all { it in "mp" }) { line }
+            return ScreenPatch(f[0], f[1], f[2], f[3], f[4], ScreenRecipe.parse(f[5], f[6], f[7], f[8]), losesMidi = 'm' in letters, inParts = 'p' in letters)
         }
     }
 }
 
-internal val screenPatches = screenPatchTable.flatMap { it.trim().lines() }.map(ScreenPatch::parse)
-private val offered = screenPatches.filter { it.offered }
-private val originals = offered.associateBy { it.original }
-internal val patchedReleases = screenPatches.associateBy { it.result }
+/** Every patch we know of. [at]: when the list was made, YYYYMMDDhhmm. [shared]: USB codes that several firmwares use. */
+internal class PatchList(val at: Long, val patches: List<ScreenPatch>, val shared: Set<String>) {
+    val offered = patches.filter { it.offered }
+    /** By the entry too: the hub lists some files twice. */
+    val originals = offered.associateBy { it.entryId to it.original }
+    val releases = patches.associateBy { it.result }
 
-val CatalogEntry.screenPatch: ScreenPatch? get() = originals[sha256]?.takeIf {
-    it.entryId == id && it.product == product && it.version == version && chip == "new" &&
+    companion object {
+        val own = PatchList(screenPatchesAt, screenPatchTable.flatMap { it.trim().lines() }.map(ScreenPatch::parse), sharedProducts)
+        private val head = "crate-live-screen 1 ${sha256Hex(liveSender)} "
+
+        /** The text of [PATCHES_URL]. Null when it is broken, or made for another sender than this app's: half a list is no use. */
+        fun parse(text: String): PatchList? = runCatching {
+            val lines = text.trimEnd().lines()
+            require(lines.size > 2 && lines[0].startsWith(head) && lines[1].startsWith("shared "))
+            val list = PatchList(lines[0].removePrefix(head).toLong(), lines.drop(2).map(ScreenPatch::parse), lines[1].split(' ').drop(1).toSet())
+            require(list.offered.distinctBy { it.entryId to it.original }.size == list.offered.size && list.releases.size == list.patches.distinctBy { it.result }.size && list.originals.values.groupBy { it.original }.values.all { l -> l.distinctBy { it.result }.size == 1 })
+            list
+        }.getOrNull()
+    }
+}
+
+/**
+ * Crate's own list, kept up to date between the app's releases: a patch belongs to one exact release, and firmwares change every day. It also takes back a
+ * patch that turned out wrong. It has places and hashes only, see [ScreenPatch].
+ */
+const val PATCHES_URL = "https://raw.githubusercontent.com/toonvank/fm1-crate/HEAD/live-screen/patches.txt"
+
+@Volatile private var known = PatchList.own
+
+/** Use the online list if it is newer than the app's own. What only the app's own has stays known, as an FM-1 may have it. Do this before showing a catalogue. */
+fun useScreenPatches(text: String?) {
+    val own = PatchList.own
+    val list = text?.let(PatchList::parse)?.takeIf { it.at > own.at }
+    known = if (list == null) own else PatchList(list.at, list.patches + own.patches.filter { it.result !in list.releases }.map { it.known() }, list.shared + own.shared)
+}
+
+internal val screenPatches get() = known.patches
+internal val patchedReleases get() = known.releases
+
+val CatalogEntry.screenPatch: ScreenPatch? get() = known.originals[id to sha256]?.takeIf {
+    it.product == product && it.version == version &&
         "m-vave-fm-1" in devices && installable && !sendsScreen
 }
 
 /** History stores the actual installed hash. Compare releases by the original so a patch isn't an update. */
 val InstallRecord.releaseSha get() = patchedReleases[sha256]?.original ?: sha256
-val InstallRecord.hasScreenPatch get() = sha256 in patchedReleases
+val InstallRecord.hasScreenPatch get() = patchedReleases[sha256]?.sends == true
+/** One of the first patches, which don't work: the firmware is fine, its screen needs the patch again. */
+val InstallRecord.hasDeadScreenPatch get() = patchedReleases[sha256]?.sends == false
 
 /** The actual port and both identity replies from the failed viewing session. */
 class ScreenSource internal constructor(val port: Int, val identity: Identity, val product: String)
 class ScreenOffer internal constructor(val entry: CatalogEntry, val source: ScreenSource)
 
 internal fun ScreenSource.release(catalog: Catalog?): CatalogEntry? {
-    if (product in sharedProducts || !identity.canTryMirror || !Identities.matches(identity.text, product)) return null
-    if (offered.filter { it.product == product }.distinctBy { it.entryId }.size != 1) return null
+    if (product in known.shared || !identity.canTryMirror || !Identities.matches(identity.text, product)) return null
+    if (known.offered.filter { it.product == product }.distinctBy { it.entryId }.size != 1) return null
     val entry = catalog?.entries?.singleOrNull {
         it.product == product || product == identity.text && it.product != null && Identities.matches(product, it.product)
     } ?: return null
@@ -75,6 +115,7 @@ class NoScreenData internal constructor(private val source: ScreenSource?) : Ill
 ) {
     fun hint(current: InstallRecord?): String = when {
         current?.hasScreenPatch == true -> "No screen data yet. Try again and turn a knob or change pages on the FM-1 to refresh the display."
+        current?.hasDeadScreenPatch == true -> "The live screen patch on this FM-1 is an early one that doesn't work. Install ${current.name} once more with Add live screen."
         source != null -> "No screen data. Crate couldn't confirm which release is installed. Choose your firmware in Discover, then Install → Add live screen if available."
         else -> message.orEmpty()
     }
@@ -83,18 +124,18 @@ class NoScreenData internal constructor(private val source: ScreenSource?) : Ill
         val s = source ?: return null
         if (probe !is Probe.Running || probe.open || probe.identity != s.identity) return null
         val entry = s.release(catalog) ?: return null
-        if (current != null && current.sha256.isNotEmpty() && current.sha256 != entry.sha256) return null
+        if (current != null && current.sha256.isNotEmpty() && current.sha256 != entry.sha256 && !(current.hasDeadScreenPatch && current.releaseSha == entry.sha256)) return null
         return ScreenOffer(entry, s)
     }
 }
 
-internal fun Identity.mightHavePatch() = canTryMirror && offered.any {
+internal fun Identity.mightHavePatch() = canTryMirror && known.offered.any {
     text == it.product || text.length == 8 && Identities.matches(text, it.product)
 }
 
 /** Older firmwares answer the plain question in full. fm1-base shortens it to three digits. */
 internal suspend fun screenProduct(link: SysexLink, id: Identity): String? {
-    if (id.text.length != 8 || offered.none { id.text != it.product && Identities.matches(id.text, it.product) }) return id.text
+    if (id.text.length != 8 || known.offered.none { id.text != it.product && Identities.matches(id.text, it.product) }) return id.text
     val answer = identify(link, 350, full = true).identity ?: return null
     return answer.text.takeIf { it != id.text && Identities.matches(id.text, it) }
 }

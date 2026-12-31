@@ -8,22 +8,30 @@ import kotlinx.coroutines.withTimeout
 import kotlin.test.*
 
 class RealFilesTest {
-    /** Optional local packages; only the pinned releases are ever read. */
+    /**
+     * Optional local packages (SHA256.fwsc), and optionally another list than the app's own. Every patch must come out as the tested file, and leave the
+     * boot area and the update loader as they were.
+     */
     @Test fun liveScreenPackages() {
         val dir = System.getenv("FM1_TEST_PACKAGES")?.let(::File) ?: return
-        for (patch in screenPatches) {
+        val list = System.getenv("FM1_TEST_PATCHES")?.let { assertNotNull(PatchList.parse(File(it).readText())) } ?: PatchList.own
+        val wrong = ArrayList<String>()
+        for (patch in list.offered) {
             val bytes = File(dir, "${patch.original}.fwsc").readBytes()
             val before = bytes.copyOf()
             val source = FirmwarePackage.parse(bytes)
-            val patched = patch.apply(source)
+            val patched = try { patch.apply(source) } catch (e: Exception) { wrong += "${patch.entryId}: ${e.message}"; continue }
             assertContentEquals(before, bytes)
             assertEquals(source.product, patched.product)
             assertEquals(patch.result, patched.sha256)
-            assertContentEquals(before.copyOfRange(0x47, 0x4414), patched.raw.copyOfRange(0x47, 0x4414))
-            assertContentEquals(before.copyOfRange(0x93014, before.size), patched.raw.copyOfRange(0x93014, before.size))
+            val loader = String(before, Charsets.ISO_8859_1).indexOf("FELUCCA-LOADER-1") - 0x44C
+            assertTrue(loader > 0x4414, patch.entryId)
+            assertContentEquals(before.copyOfRange(0x47, 0x4414), patched.raw.copyOfRange(0x47, 0x4414), patch.entryId)
+            assertContentEquals(before.copyOfRange(loader, before.size), patched.raw.copyOfRange(loader, before.size), patch.entryId)
             assertFailsWith<VerifyException> { patch.apply(patched) }
         }
-        println("Checked ${screenPatches.size} original and patched packages")
+        assertEquals(emptyList(), wrong)
+        println("Checked ${list.offered.size} original and patched packages")
     }
 
     @Test fun kmenLiveScreenInstallAndRecovery() = runTest {

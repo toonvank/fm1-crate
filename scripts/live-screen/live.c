@@ -1,6 +1,8 @@
 /* Live screen for supported FM-1 releases: called each time the firmware starts a transfer to its display (SPI1's DMA).
  * While a viewer asks for it over USB-MIDI, the transfer's bytes go to the computer too, run-length coded in SysEx.
- * It keeps nothing in RAM of its own: only the stack, and the viewer's request where the USB hardware put it. No viewer: a few register reads, and back.
+ * It keeps nothing in RAM of its own: only the stack, the viewer's request where the USB hardware put it, and the firmware's own buffer for what it
+ * sends. The chip does not say where those two are (WL82.h: the endpoints' addresses and counts are write-only), so whoever puts this into a firmware
+ * passes them. No viewer: a few register reads, and back.
  *
  * viewer -> FM-1   F0 7D 4C 56 01 F7            (again every 100 ms or so. Another message stops it, or 0.8 s without
  *                  one, counted in USB frames: the time goes over the request, once the firmware is done with it)
@@ -18,17 +20,18 @@ typedef unsigned int u32; typedef unsigned short u16; typedef unsigned char u8;
 #define CON0 R(0x11800u)
 #define CON1 R(0x11804u)
 /* USB-MIDI is endpoint 1 in the community's drivers, 4 in M-VAVE's own */
-#define TXCNT(ep) R((ep) == 1u ? 0x1180Cu : 0x11834u)
+#define TXCNT(ep) R((ep) == 1u ? 0x1180Cu : 0x11834u)      /* (write-only, as is TXADR) */
 #define TXADR(ep) R((ep) == 1u ? 0x1181Cu : 0x11838u)
-#define RXADR(ep) R((ep) == 1u ? 0x11820u : 0x1183Cu)
-typedef struct { u32 buf[16]; u32 n, k, ev, dead, len, ep; } W;
+typedef struct { u32 buf[16]; u32 n, k, ev, dead, len, ep, home; } W;
 
 static __attribute__((noinline)) u32 sie(u32 cmd)
 {
-    u32 i = 2000;
+    u32 i;
+    for (i = 0; i < 24u; i++)                         /* accesses a few cycles apart make the controller babble, and the host turns the port off */
+        __asm__ volatile("nop");
     CON1 = cmd;
     __asm__ volatile("csync" ::: "memory");
-    while (!(CON1 & 0x8000u) && --i)
+    for (i = 2000; !(CON1 & 0x8000u) && --i;)
         ;
     return CON1 & 0xFFu;
 }
@@ -37,34 +40,34 @@ static __attribute__((noinline)) u32 sie(u32 cmd)
 #define RD(r) sie((r) << 8 | 0x4000u)
 #define WR(r, v) sie((r) << 8 | (v))
 
-/* TxPktRdy of the endpoint, the firmware's INDEX left as it was; idle and send: the packet starts */
-static __attribute__((noinline)) u32 tx(W *w, u32 send)
+/* The packet, once the one before it has gone (TxPktRdy), out of the buffer the firmware sends its own from: it leaves that alone until this has gone
+ * too. Its INDEX stays as it was. */
+static __attribute__((noinline)) u32 tx(W *w)
 {
-    u32 ix, busy, f;
+    u32 ix, csr, f, i;
     LOCK(f);
     ix = RD(14u);
     WR(14u, w->ep);
-    busy = RD(17u) & 1u;
-    if (!busy && send) {
-        TXADR(w->ep) = (u32)w->buf;
+    csr = RD(17u);
+    if (!(csr & 1u)) {
+        for (i = 0; i < 16u; i++)
+            ((volatile u32 *)w->home)[i] = w->buf[i];
+        __asm__ volatile("csync" ::: "memory");
+        TXADR(w->ep) = w->home;
         TXCNT(w->ep) = w->n;
         __asm__ volatile("csync" ::: "memory");
-        WR(17u, 1u);
+        WR(17u, csr | 1u);
     }
     WR(14u, ix);
     UNLOCK(f);
-    return busy;
+    return csr & 1u;
 }
 static __attribute__((noinline)) void flush(W *w)
 {
-    u32 i, old = TXADR(w->ep);
+    u32 i;
     if (w->n && !w->dead) {
-        for (i = 8000; tx(w, 1) && --i;)
+        for (i = 4000; tx(w) && --i;)
             ;
-        while (i && tx(w, 0) && --i)                 /* (the packet is on this stack: wait until it has gone) */
-            ;
-        if (TXADR(w->ep) == (u32)w->buf)
-            TXADR(w->ep) = old;
         w->dead = !i;
     }
     w->n = 0;
@@ -86,11 +89,11 @@ static __attribute__((noinline)) void put(W *w, u32 b)
     w->k += 8;
 }
 
-/* is a viewer asking? */
-static __attribute__((noinline)) u32 asked(u32 ep)
+/* is a viewer asking? rx: where the firmware has the endpoint's packets */
+static __attribute__((noinline)) u32 asked(u32 ep, u32 rx)
 {
-    u32 w, ix, now, held, f, rx = RXADR(ep);
-    if (!(CON0 & 4u) || rx - 0x01C00000u > 0x7FFF0u || rx & 3u)
+    u32 w, ix, now, held, f;
+    if (!(CON0 & 4u))
         return 0;
     __asm__ volatile("ssync" ::: "memory");
     w = R(rx + 4u);
@@ -112,14 +115,17 @@ static __attribute__((noinline)) u32 asked(u32 ep)
     return w;
 }
 
-__attribute__((section(".live"), used)) void live(const u32 *regs, u32 pn)
+__attribute__((section(".live"), used)) void live(const u32 *regs, u32 pn, u32 rx, u32 tx)
 {
-    u32 p = pn & 512u ? R(0x11D0Cu) : regs[pn & 15u], n = pn & 256u ? pn >> 12 : regs[pn >> 4 & 15u], at = 0, i, raw, last[8], li = 0;
+    u32 p = regs[pn & 15u], two = rx >> 25 << 2, n = pn & 256u ? pn >> 12 : regs[pn >> 4 & 15u], at = 0, i, raw, last[8], li = 0;
     W w;
     if (!n || n >> 19)
         return;
-    w.ep = 1;
-    if (!asked(1) && !asked(w.ep = 4))
+    /* rx: the buffer, and in its upper 7 bits how many words further there is a second one. pn & 1024: endpoint 4 */
+    rx &= 0x1FFFFFFu;
+    w.ep = pn & 1024u ? 4u : 1u;
+    w.home = tx;
+    if (!asked(w.ep, rx) && !(two && asked(w.ep, rx += two)))
         return;
     w.n = w.k = w.ev = w.dead = 0;
     raw = (n <= 16u || (n | p) & 1u) << 20 | (~R(0x50080u) & 256u) << 11;   /* (D/C low: a command) */
@@ -166,5 +172,5 @@ __attribute__((section(".live"), used)) void live(const u32 *regs, u32 pn)
         flush(&w);
     }
     if (w.dead)                                       /* the computer takes nothing any more: until it asks again */
-        R(RXADR(w.ep)) = 0;
+        R(rx) = 0;
 }

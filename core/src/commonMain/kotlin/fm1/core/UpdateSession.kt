@@ -182,7 +182,7 @@ class UpdateSession(
         phase(Phase.WAIT_RETURN, "Waiting for the FM-1 to restart")
         val back = awaitRunning(timing.returnMs)
         if (back == null) {
-            val p = probeDevice(transport, waitMs = 2000, identityMs = timing.identityMs)
+            val p = probeDevice(transport, waitMs = 2000, identityMs = timing.identityMs, tries = 3)
             return if (p is Probe.InUpdateMode)
                 failedFor(Phase.WAIT_RETURN, "The FM-1 came back in update mode instead of starting the new firmware.")
             else failedFor(Phase.WAIT_RETURN, "The FM-1 did not come back after writing.")
@@ -205,6 +205,7 @@ class UpdateSession(
 
     /** Unknown devices that failed to identify themselves: never retried (a keyboard that appeared mid-install). */
     private val rejected = HashSet<Int>()
+    private val quiet = HashMap<Int, Int>()
 
     /**
      * Open the next device worth asking: known FM-1 family first, then anything new that is not already rejected.
@@ -249,7 +250,10 @@ class UpdateSession(
                 try {
                     val id = identify(l, timing.identityMs).identity
                     if (id != null && id.fm1Running) { keep = true; return l to id }
-                    if (id?.fm1Loader != true) reject(l)
+                    // A firmware under a name of its own may take a while to start: only what stays quiet three times is something else.
+                    val port = l.desc?.id ?: 0
+                    if (id == null) quiet[port] = (quiet[port] ?: 0) + 1
+                    if (id?.fm1Loader != true && (id != null || quiet.getValue(port) >= 3)) reject(l)
                 } catch (e: LinkLost) { /* still rebooting */
                 } finally { if (!keep) runCatching { l.close() } }
             }

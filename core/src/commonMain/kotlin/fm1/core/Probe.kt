@@ -8,6 +8,8 @@ sealed interface Probe {
     /** The unit is waiting in update mode. [identity] is what the loader answered, if anything. */
     data class InUpdateMode(val identity: String? = null, val mboot: MbootInfo? = null) : Probe
     data object Silent : Probe
+    /** It is there, but its MIDI port does not open: another app has it. */
+    data object Locked : Probe
     /** [open]: M-VAVE's FM1 Open, or a firmware built on it. */
     data class Running(val identity: Identity, val open: Boolean = false) : Probe
 }
@@ -67,9 +69,10 @@ internal class Identified(val identity: Identity?, val pending: ArrayDeque<ByteA
  * Ask the unit who it is on an open link. Messages that are not the identity reply (typically a loader's read
  * requests) are kept in [Identified.pending] so the caller can still answer them: nothing is thrown away.
  */
-internal suspend fun identify(link: SysexLink, identityMs: Long, full: Boolean = false): Identified {
+internal suspend fun identify(link: SysexLink, identityMs: Long, full: Boolean = false, tries: Int = if (full) 2 else 3): Identified {
     val pending = ArrayDeque<ByteArray>()
-    repeat(if (full) 2 else 3) {
+    repeat(tries) {
+        if (it >= 3 && pending.any(::isReadRequest)) return Identified(null, pending)       // a loader that is busy asking
         link.send(if (full) Frame(Cmd.IDENTITY, byteArrayOf(1)).encode() else Identity.request())
         var guard = 0
         while (guard++ < 64) {
@@ -123,20 +126,27 @@ internal fun isReadRequest(msg: ByteArray): Boolean =
  * a running firmware answers its own name (even when its USB ids look like a loader's). With no reply, a pending
  * read request or the name / USB-id heuristics in [DeviceDesc.isLoader] decide.
  */
-suspend fun probeDevice(transport: Transport, waitMs: Long = 1500, identityMs: Long = 1500): Probe =
-    probePort(transport, waitMs, identityMs).probe
+suspend fun probeDevice(transport: Transport, waitMs: Long = 1500, identityMs: Long = 500, tries: Int = PATIENCE): Probe =
+    probePort(transport, waitMs, identityMs, tries = tries).probe
+
+/**
+ * An FM-1 that is just switched on, or gets its power from this cable, shows up on USB within half a second. Its firmware may take another 7 to answer:
+ * so it is asked twice a second, for 12 seconds.
+ */
+private const val PATIENCE = 24
 
 /** Keep the identity and port from the same open link, even if the device list changes during close. */
 internal data class PortProbe(val probe: Probe, val port: Int? = null, val product: String? = null)
 
-internal suspend fun probePort(transport: Transport, waitMs: Long = 1500, identityMs: Long = 1500, checkScreen: Boolean = false): PortProbe {
+internal suspend fun probePort(transport: Transport, waitMs: Long = 1500, identityMs: Long = 500, checkScreen: Boolean = false, tries: Int = PATIENCE): PortProbe {
     // Hotplug can race the first open. Ask on a fresh pair once if the old one went away.
     repeat(2) {
-        val link = transport.open(waitMs, ::looksFm1)
-            ?: return PortProbe(if (transport.present(::looksFm1) != null) Probe.Silent else Probe.NotFound)
+        // (a phone may need seconds to open a port the first time)
+        val link = transport.open(waitMs, ::looksFm1) ?: (if (transport.present(::looksFm1) == null) null else transport.open(4 * waitMs, ::looksFm1))
+            ?: return PortProbe(if (transport.present(::looksFm1) != null) Probe.Locked else Probe.NotFound)
         try {
             if (severalFm1(transport.list())) return PortProbe(Probe.Multiple)
-            val p = probeLink(link, identityMs)
+            val p = probeLink(link, identityMs, tries)
             val product = if (checkScreen && p is Probe.Running && !p.open) screenProduct(link, p.identity) else null
             return PortProbe(p, link.desc?.id, product)
         } catch (_: LinkLost) {
@@ -146,13 +156,13 @@ internal suspend fun probePort(transport: Transport, waitMs: Long = 1500, identi
     return PortProbe(Probe.NotFound)
 }
 
-private suspend fun probeLink(link: SysexLink, identityMs: Long): Probe {
-    val r = identify(link, identityMs)
+private suspend fun probeLink(link: SysexLink, identityMs: Long, tries: Int): Probe {
+    val r = identify(link, identityMs, tries = tries)
     val id = r.identity
     if (id == null) return if (r.pending.any(::isReadRequest) || link.desc?.isLoader == true) Probe.InUpdateMode() else Probe.Silent
-    if (id.fm1Running) return Probe.Running(id, isOpen(link, id, identityMs))
+    if (id.fm1Running) return Probe.Running(id, isOpen(link, id, maxOf(identityMs, 1000)))
     if (!id.fm1Loader) return Probe.Silent
     // Only a device that carries m-bootloader's own USB name is asked its extra question.
-    val mb = if (link.desc?.looksLikeMbootloader() == true) queryMboot(link, identityMs) else null
+    val mb = if (link.desc?.looksLikeMbootloader() == true) queryMboot(link, maxOf(identityMs, 1000)) else null
     return Probe.InUpdateMode(id.text, mb)
 }

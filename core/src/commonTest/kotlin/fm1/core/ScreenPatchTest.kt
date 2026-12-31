@@ -6,7 +6,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.*
 
 class ScreenPatchTest {
-    private val kmen = screenPatches.single { it.entryId == "kmen" }
+    private val kmen = screenPatches.single { it.entryId == "kmen" && it.offered }
     private val short = Identity("FM-1_236")
     private val source = ScreenSource(7, short, kmen.product)
     private fun entry(patch: ScreenPatch) = CatalogParser.parse("""{"firmwares":[{
@@ -19,13 +19,15 @@ class ScreenPatchTest {
     private val record = InstallRecord(e.id, e.name, e.version, kmen.product, kmen.original, 1)
 
     @Test fun onlyExactOriginalReleasesCanBeSelected() {
-        val hashes = screenPatches.flatMap { listOf(it.original, it.result) }
+        val hashes = screenPatches.map { it.original }.distinct() + screenPatches.map { it.result }.distinct()      // (the hub lists some files twice)
         assertTrue(hashes.all { it.matches(Regex("[0-9a-f]{64}")) })
         assertEquals(hashes.size, hashes.toSet().size)
-        for (p in screenPatches) assertEquals(p.takeIf { it.offered }, entry(p).screenPatch)
+        for (p in screenPatches) assertEquals(screenPatches.singleOrNull { it.offered && it.entryId == p.entryId && it.original == p.original }, entry(p).screenPatch)
         for (other in listOf(e.copy(id = "other"), e.copy(version = "2"), e.copy(product = "FM-1_236"),
-            e.copy(sha256 = kmen.result), e.copy(sha256 = null), e.copy(chip = "old"), e.copy(sendsScreen = true),
+            e.copy(sha256 = kmen.result), e.copy(sha256 = null), e.copy(sendsScreen = true),
             e.copy(linkOnly = true), e.copy(externalInstall = true), e.copy(repo = null), e.copy(devices = emptyList()))) assertNull(other.screenPatch)
+        // Which flash chip a firmware knows is the install's business: it warns the same with and without the patch.
+        assertEquals(kmen, e.copy(chip = "old").screenPatch)
         assertFalse(Identity("FM-1_015").mightHavePatch())
         assertFalse(Identity("FM-1_23690").mightHavePatch())
         assertTrue(short.mightHavePatch())
@@ -50,7 +52,7 @@ class ScreenPatchTest {
             val id = Identity(patch.product)
             val single = catalog.copy(entries = listOf(entry(patch)))
             val offer = NoScreenData(ScreenSource(7, id, id.text)).offer(single, Probe.Running(id), null)
-            if (!patch.offered || patch.product in sharedProducts) assertNull(offer)
+            if (single.entries.single().screenPatch == null || patch.product in sharedProducts) assertNull(offer)
             else assertEquals(patch.entryId, offer?.entry?.id)
         }
     }
@@ -108,34 +110,86 @@ class ScreenPatchTest {
     }
 
     @Test fun aLineSaysWhatTheReleaseLosesAndWhetherItIsStillOffered() {
-        val line = "test 1 FM-1_236900 ${"a".repeat(64)} ${"b".repeat(64)} 92024 0:7f,4414:00ff"
+        val known = "test 1 FM-1_236900 ${"a".repeat(64)} ${"b".repeat(64)}"
+        val line = "$known 8dc10 bdc,2f7ac 530.532.538.45.0;1a0.1a0.1ac.4100.1.1c0c000 1c1a810.1c1a7d0"
         val p = ScreenPatch.parse(line)
         assertEquals(listOf("test", "1", "FM-1_236900", "a".repeat(64), "b".repeat(64)), listOf(p.entryId, p.version, p.product, p.original, p.result))
-        assertTrue(p.offered && !p.losesMidi)
-        assertTrue(ScreenPatch.parse("$line m").let { it.offered && it.losesMidi })
-        assertFalse(ScreenPatch.parse("$line x").offered)
-        assertFailsWith<IllegalArgumentException> { ScreenPatch.parse("$line y") }
-        // An FM-1 that has a withdrawn patch is still known by it.
-        for (w in screenPatches.filterNot { it.offered }) assertTrue(record.copy(sha256 = w.result).hasScreenPatch)
+        assertTrue(p.offered && !p.losesMidi && !p.inParts)
+        assertTrue(ScreenPatch.parse("$line m").let { it.offered && it.losesMidi && !it.inParts })
+        assertTrue(ScreenPatch.parse("$line mp").let { it.losesMidi && it.inParts })
+        assertFalse(ScreenPatch.parse("$known x").offered)
+        for (bad in listOf("$line y", "$line x", known, "$known 8dc10 -", "$known 8dc10 - 530.532.538.45.0", line.replace("1c1a7d0", "4000000"), line.dropLast(8), line.dropLast(3), line.replace("236900", "236900;"), line.replace("aaaa", "AAAA"), line.replace(".0;", ".3;")))
+            assertFails(bad) { ScreenPatch.parse(bad) }
+        // An FM-1 that has a withdrawn patch is still known by it, but it is never made again.
+        assertTrue(ScreenPatch.parse("$known x").sends)
+        // The first ones never sent anything on an FM-1: the firmware is known, and offered the patch again.
+        val dead = screenPatches.first { it.entryId == "kmen" && !it.offered }
+        val old = record.copy(sha256 = dead.result)
+        assertFalse(dead.sends || old.hasScreenPatch)
+        assertTrue(old.hasDeadScreenPatch)
+        assertEquals(e.sha256, old.releaseSha)
+        assertEquals("kmen", NoScreenData(source).offer(catalog, Probe.Running(short), old)?.entry?.id)
+        assertNull(NoScreenData(source).offer(catalog, Probe.Running(short), record.copy(sha256 = "e".repeat(64))))
+        assertFailsWith<VerifyException> { ScreenPatch.parse("$known x").apply(makePackage("FM-1_236900", ownLoader = true)) }
         val live = Flow.Confirm(Target("KMEN", "kmen", kmen.version, "new", true, live = true), makePackage(kmen.product), emptyList(), null, short, p)
         assertFalse("MIDI" in live.problems.first().message)
         assertTrue("MIDI" in live.copy(patch = ScreenPatch.parse("$line m")).problems.first().message)
+        assertTrue("change pages" in live.copy(patch = ScreenPatch.parse("$line p")).problems.first().message)
     }
 
-    @Test fun checksBothHashesAndNeverMutatesAnOriginal() {
-        val original = makePackage(kmen.product, 24000, ownLoader = true)
-        val unchanged = original.raw.copyOf()
-        val expected = unchanged.copyOf()
-        for (i in liveSender.indices) expected[0x4800 + i] = (expected[0x4800 + i].toInt() xor liveSender[i].toInt() xor 255).toByte()
-        expected[1] = (expected[1].toInt() xor 0x7f).toByte()
-        val patch = ScreenPatch("test", "1", kmen.product, original.sha256, sha256Hex(expected), 0x4800, 1 to "7f")
-        val changed = patch.apply(original)
-        assertContentEquals(expected, changed.raw)
-        assertContentEquals(unchanged, original.raw)
-        assertFailsWith<VerifyException> { patch.apply(changed) }
-        assertFailsWith<VerifyException> { kmen.apply(original) }
-        assertFailsWith<VerifyException> { ScreenPatch("test", "1", kmen.product, original.sha256, "bad", 0x4800).apply(original) }
-        assertFailsWith<IllegalArgumentException> { ScreenPatch("test", "1", kmen.product, original.sha256, "bad", 0x4000).apply(original) }
+    @Test fun aNewerListAddsAndTakesBackButNeverForgets() {
+        fun list(at: Long, vararg lines: String) = "crate-live-screen 1 ${sha256Hex(liveSender)} $at\nshared FM-1_900 FM-1_77\n${lines.joinToString("\n")}\n"
+        val new = "fresh 2 FM-1_4711 ${"c".repeat(64)} ${"d".repeat(64)} 8dc10 - 530.532.538.45.0 1c1a810.1c1a7d0"
+        val gone = "kmen ${kmen.version} ${kmen.product} ${kmen.original} ${kmen.result} x"
+        val fresh = e.copy(id = "fresh", version = "2", product = "FM-1_4711", sha256 = "c".repeat(64))
+        try {
+            assertNull(fresh.screenPatch)
+            // A new patch for a release whose first one never worked: both are in the list.
+            assertNotNull(PatchList.parse(list(1, new, "fresh 2 FM-1_4711 ${"c".repeat(64)} ${"e".repeat(64)} 0")))
+            useScreenPatches(list(screenPatchesAt + 1, new, gone))
+            assertEquals("d".repeat(64), fresh.screenPatch?.result)
+            assertNull(e.screenPatch)
+            assertTrue(record.copy(sha256 = kmen.result).hasScreenPatch)
+            // What is only in the app's own list was not in the newer one: known, not offered.
+            assertTrue(PatchList.own.patches.all { it.result in patchedReleases })
+            assertEquals(listOf("fresh"), screenPatches.filter { it.offered }.map { it.entryId })
+            // An older list, a broken one, or one for another sender changes nothing.
+            for (other in listOf(null, "", "404: Not Found", list(screenPatchesAt - 1, new, gone), list(screenPatchesAt + 1, new, "$gone y"), list(screenPatchesAt + 1, new, new),
+                list(screenPatchesAt + 1, new, gone).replace(sha256Hex(liveSender), "0".repeat(64)), list(screenPatchesAt + 1, new).dropLast(9))) {
+                useScreenPatches(other)
+                assertEquals(kmen, e.screenPatch, other)
+                assertNull(fresh.screenPatch)
+            }
+        } finally { useScreenPatches(null) }
+    }
+
+    /** A package as small as they come, by the same rules as the real ones: a flash with its key, and an application with room at its end. */
+    private fun smallPackage(product: String = kmen.product, room: Int = 0x900) = LayoutFixture.build(product, room)
+
+    @Test fun buildsOnlyWhereEverythingAddsUp() {
+        val pkg = smallPackage(); val unchanged = pkg.raw.copyOf(); val fx = LayoutFixture
+        val recipe = ScreenRecipe(fx.senderAt, emptyList(), listOf(ScreenRecipe.Place(fx.place, fx.place, fx.place + 8, 0x45, 0, 0x02000000)), 0x1C1A810, 0x1C1A7D0)
+        val built = buildLiveScreen(pkg, recipe, liveSender)
+        assertContentEquals(unchanged, pkg.raw)
+        val app = LayoutFixture.open(FirmwarePackage.parse(built))          // checks every checksum again
+        assertContentEquals(liveSender, app.copyOfRange(fx.senderAt, fx.senderAt + liveSender.size))
+        assertEquals(0xEA, app[fx.place + 1].toInt() and 255)
+        val patch = ScreenPatch("test", "1", kmen.product, pkg.sha256, sha256Hex(built), recipe)
+        assertContentEquals(built, patch.apply(pkg).raw)
+        assertFailsWith<VerifyException> { patch.apply(FirmwarePackage.parse(built)) }
+        assertFailsWith<VerifyException> { kmen.apply(pkg) }
+        assertFailsWith<VerifyException> { ScreenPatch("test", "1", kmen.product, pkg.sha256, "b".repeat(64), recipe).apply(pkg) }
+        // Places outside the application, on top of each other, or where something is already.
+        val p = recipe.places.single()
+        fun at(from: Int, to: Int = from + 8) = ScreenRecipe.Place(from, from, to, 0x45, 0, 0x02000000)
+        for (bad in listOf(ScreenRecipe(fx.senderAt, listOf(), listOf(), 0x1C1A810, 0x1C1A7D0), ScreenRecipe(fx.senderAt, listOf(), listOf(at(0x20)), 0x1C1A810, 0x1C1A7D0), ScreenRecipe(fx.senderAt, listOf(), listOf(p, at(p.from + 4)), 0x1C1A810, 0x1C1A7D0),
+            ScreenRecipe(fx.senderAt, listOf(), listOf(at(p.from, p.from + 2)), 0x1C1A810, 0x1C1A7D0), ScreenRecipe(fx.place + 16, listOf(), listOf(p), 0x1C1A810, 0x1C1A7D0), ScreenRecipe(fx.senderAt + 4, listOf(), listOf(p), 0x1C1A810, 0x1C1A7D0),
+            ScreenRecipe(fx.senderAt, listOf(fx.place), listOf(p), 0x1C1A810, 0x1C1A7D0), ScreenRecipe(0x7FFFFFF0, listOf(), listOf(p), 0x1C1A810, 0x1C1A7D0))) assertFailsWith<LayoutException> { buildLiveScreen(pkg, bad, liveSender) }
+        // One byte that is not as it should be, anywhere that counts.
+        for (i in listOf(3, 0x43, 0x420, 0x4420, 0x5000)) {
+            val broken = FirmwarePackage.parse(pkg.raw.copyOf().also { it[i] = (it[i] + 1).toByte() })
+            assertFailsWith<LayoutException>("byte $i") { buildLiveScreen(broken, recipe, liveSender) }
+        }
     }
 
     @Test fun changingTheFullCodeOrThePortStopsBeforeStaging() = runTest {

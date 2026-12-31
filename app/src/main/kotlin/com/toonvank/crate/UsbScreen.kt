@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import fm1.core.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 
 @Composable
 fun UsbScreen(vm: CrateViewModel, id: Identity) = key(id) {
@@ -46,10 +47,13 @@ fun UsbScreen(vm: CrateViewModel, id: Identity) = key(id) {
             val bitmap = remember { Bitmap.createBitmap(LCD_SIDE, LCD_SIDE, Bitmap.Config.ARGB_8888) }
             val image = remember { bitmap.asImageBitmap() }
             var frame by remember { mutableIntStateOf(0) }
+            val heard = remember { Heard() }
+            var told by remember { mutableStateOf("") }
+            LaunchedEffect(id) { while (frame == 0) { delay(500); told = "Asked ${heard.asked}×, received ${heard.messages} messages, ${heard.live} with a picture." } }
             LaunchedEffect(id) {
                 try {
                     vm.installer.inspect { transport ->
-                        mirrorScreen(transport, id, current?.hasScreenPatch == true) { pixels ->
+                        mirrorScreen(transport, id, current?.hasScreenPatch == true, heardSoFar = heard) { pixels ->
                             bitmap.setPixels(pixels, 0, LCD_SIDE, 0, 0, LCD_SIDE, LCD_SIDE)
                             frame++
                         }
@@ -64,7 +68,7 @@ fun UsbScreen(vm: CrateViewModel, id: Identity) = key(id) {
                     }
                 } catch (e: Exception) { error = e.message ?: "Screen sharing stopped."; watching = false }
             }
-            if (frame == 0) Text(if (current?.hasScreenPatch == true) "Waiting for a redraw. Turn a knob or change pages on the FM-1." else "Asking the FM-1 for its screen…")
+            if (frame == 0) Text(if (current?.hasScreenPatch == true) "Waiting for a redraw. Turn a knob or change pages on the FM-1.\n$told" else "Asking the FM-1 for its screen…")
             Canvas(Modifier.widthIn(max = 480.dp).then(if (lying()) Modifier.height(300.dp) else Modifier.fillMaxWidth()).aspectRatio(1f, lying()).semantics { contentDescription = "Live FM-1 display" }) {
                 if (frame > 0) drawImage(image, IntOffset.Zero, IntSize(LCD_SIDE, LCD_SIDE),
                     dstSize = IntSize(size.width.toInt(), size.height.toInt()), filterQuality = FilterQuality.None)

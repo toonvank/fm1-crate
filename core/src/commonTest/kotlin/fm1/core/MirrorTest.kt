@@ -40,7 +40,8 @@ class MirrorTest {
                 val link = dev.open(timeoutMs, match) ?: return null
                 return object : SysexLink by link {
                     override suspend fun send(message: ByteArray) {
-                        val f = Frame.decode(message)
+                        // The other ways to ask for a picture: a firmware that does not know them says nothing.
+                        val f = runCatching { Frame.decode(message) }.getOrNull() ?: return
                         if (f.cmd == Cmd.IDENTITY) return link.send(message)
                         assertEquals(0x50, f.cmd); sent += f.body.single().toInt()
                         if (sent.last() == 2) dev.current!!.toHost.send(rect(0,0,1,1,0,0xc0,255,255).encode())

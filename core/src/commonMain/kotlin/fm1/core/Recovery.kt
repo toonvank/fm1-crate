@@ -21,9 +21,12 @@ object Recovery {
             "Do not power-cycle it twice in a row.")
         p is Probe.Multiple -> listOf(MULTIPLE)
         p is Probe.Silent -> listOf(
-            "A MIDI device is attached but it does not answer.",
-            "Close other MIDI apps and installer tabs, then press Check again.",
-            "If it is stuck, try power-cycling it once, then Check again. Or hold OCT− while switching it on to make it wait for an update over USB.")
+            "Your FM-1 is connected, but the firmware on it does not answer. Some take 10 seconds after switching on: Crate keeps asking.",
+            "To install anyway: hold OCT− while switching it on, or while plugging it in if it is on USB power. The screen stays black, and it waits for a firmware from Crate.",
+            "Another MIDI app or installer page may also be talking to it. Close those.")
+        p is Probe.Locked -> listOf(
+            "Your FM-1 is connected, but another app has its MIDI port, so Crate cannot reach it.",
+            "Close other music and MIDI apps and installer pages. If that does not help, unplug the FM-1 and plug it in again.")
         p == Probe.NotFound || p == null -> listOf(
             "No FM-1 found. Use a USB data cable (not charge-only)${if (HOST == "phone") " and an OTG adapter if needed" else ""}, with the FM-1 switched on. If the firmware uses another name, choose it on My FM-1.",
             "If the unit does not start: hold OCT− while switching it on. It then waits for an update over USB, and this app can install V15 or any firmware.",

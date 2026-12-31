@@ -270,7 +270,8 @@ fun MyUnit() {
         p is Probe.Running -> "Connected"
         p is Probe.InUpdateMode -> "Waiting for firmware"
         p is Probe.Multiple -> "Several MIDI ports found"
-        p is Probe.Silent -> "Connected, but not answering"
+        p is Probe.Silent -> "Connected, but not answering yet"
+        p is Probe.Locked -> "In use by another app"
         !c.midiOn -> "Not looked for yet"
         else -> "Not connected"
     }) { if (c.midi.supported) Btn(if (c.midiOn) "Check again" else "Connect", "usb", if (c.midiOn) "" else "main", off = c.probing) { c.check() } }

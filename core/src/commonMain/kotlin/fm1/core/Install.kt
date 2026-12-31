@@ -33,7 +33,8 @@ sealed interface Flow {
                 Problem(Severity.WARN, "screen-patch",
                     "${intro}Crate will replace the firmware with ${target.title} ${live.version} plus live screen and restart your FM-1. " +
                         "Tested in an emulator only. Back up sounds and songs first. They could be erased." +
-                        if (live.losesMidi) " While you watch its screen, some notes it sends over MIDI can get lost." else ""),
+                        (if (live.losesMidi) " While you watch its screen, some notes it sends over MIDI can get lost." else "") +
+                        if (live.inParts) " It repaints only what changes, so the picture fills up as you change pages." else ""),
                 Problem(Severity.WARN, "power", "Keep the FM-1 powered and the USB cable connected until it restarts. Allow about a minute.")
             ) + checks.filterNot {
                 it.severity != Severity.BLOCK && it.code in setOf("direct", "same-version", "leaving", "power")
@@ -144,7 +145,8 @@ class Installer(private val scope: CoroutineScope, val transport: Transport, pri
                 val jedec = when (newChip()) { true -> 0xB36014; false -> 0x856014; null -> null }
                 val notes = ArrayList(when (p) {
                     Probe.Multiple -> listOf(Problem(Severity.BLOCK, "multiple", MULTIPLE))
-                    Probe.Silent -> listOf(Problem(Severity.BLOCK, "no-answer", "A MIDI port was found but did not answer as an FM-1. Close other MIDI apps and check My FM-1."))
+                    Probe.Silent -> listOf(Problem(Severity.BLOCK, "no-answer", "The firmware on your FM-1 does not answer. Hold OCT− while switching it on, or while plugging it in if it is on USB power. The screen stays black. Then install again: that works whatever is on it."))
+                    Probe.Locked -> listOf(Problem(Severity.BLOCK, "no-answer", "Another app has the FM-1's MIDI port. Close other music and MIDI apps and installer pages, or unplug the FM-1 and plug it in again."))
                     else -> Preflight.check(if (viaStock) Identity("FM-1_015") else id, pkg, t.chip, jedec, (p as? Probe.InUpdateMode)?.mboot, open)
                 })
                 if (Preflight.isStockProduct(pkg.product) && pkg.sha256 != STOCK_SHA)

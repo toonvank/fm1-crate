@@ -20,6 +20,7 @@ private val SENDS = """
 /** What to expect of the live screen, before anyone presses the button. [e]: the firmware on the FM-1, as the hub has it. */
 fun screenHint(e: CatalogEntry?, current: InstallRecord? = null): String? = when {
     current?.hasScreenPatch == true -> "Live screen patch installed. If the screen stays still, turn a knob to refresh it."
+    current?.hasDeadScreenPatch == true && e?.screenPatch != null -> "The live screen patch on this FM-1 is an early one that doesn't work. Press the button to add the new one."
     e?.screenPatch != null -> "If ${e.name} sends no picture, Crate can add live screen when installing version ${e.version}."
     e == null || !e.screenSilent -> null
     e.bigScreen != null -> "${e.name} from the hub does not send its screen. Its Big Screen version does."

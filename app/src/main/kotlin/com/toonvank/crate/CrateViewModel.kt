@@ -302,7 +302,21 @@ class CrateViewModel(private val app: Application) : AndroidViewModel(app) {
                     checkedPort = if (p is Probe.Running) transport.present { it.looksLikeFm1() }?.id else null
                     if (p is Probe.Running) { edit { it.reconcile(p.identity.text, catalog, now()) }; installer.forgetInterrupted() }
                 }
-            } finally { probing = false }
+            } finally { probing = false; keepAsking() }
+        }
+    }
+    /** An FM-1 that does not answer is asked again by itself, without a word, for as long as it is there. */
+    private var asking: Job? = null
+    private fun keepAsking() {
+        asking?.cancel()
+        asking = viewModelScope.launch {
+            while (probe is Probe.Silent || probe is Probe.Locked) {
+                delay(3000)
+                if (probing || flow != null || !(app as CrateApp).front) continue
+                var p: Probe = Probe.Silent
+                installer.inspect { p = probeDevice(it, tries = 3) }
+                if (p != probe && !probing && flow == null) { if (p is Probe.Silent || p is Probe.Locked || p is Probe.NotFound) probe = p else check() }
+            }
         }
     }
     /** What is on the unit: only if the history agrees with what the unit says (many firmwares share an identity). */

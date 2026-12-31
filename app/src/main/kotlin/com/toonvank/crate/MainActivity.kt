@@ -35,9 +35,9 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) shared(intent)
     }
     override fun onStart() { super.onStart(); (application as CrateApp).hub.away(false) }
-    override fun onResume() { super.onResume(); (application as CrateApp).stage.away(false) }
+    override fun onResume() { super.onResume(); (application as CrateApp).run { front = true; stage.away(false) } }
     // Here and not in onStop: Android lets a visible app start what plays on.
-    override fun onPause() { (application as CrateApp).stage.away(true); super.onPause() }
+    override fun onPause() { (application as CrateApp).run { front = false; stage.away(true) }; super.onPause() }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); shared(intent) }
     private fun shared(i: Intent?) { if (i?.action == Intent.ACTION_SEND) i.getStringExtra(Intent.EXTRA_TEXT)?.let { vm.receive(it.take(100_000)) } }
 }

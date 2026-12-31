@@ -54,6 +54,8 @@ object Crate {
         catalogError = false
         val kept = runCatching { texts.get("catalog") as String? }.getOrNull()
         val screens = runCatching { texts.get("screens") as String? }.getOrNull()
+        val patches = runCatching { texts.get("patches") as String? }.getOrNull()
+        useScreenPatches(patches)
         if (kept != null) runCatching { catalog = CatalogParser.parse(kept).withScreens(screens) }
         // The hub asks to read it at most once a day.
         val age = now() - (Prefs["catalogAt"]?.toLongOrNull() ?: 0)
@@ -67,6 +69,12 @@ object Crate {
             val t = fetchText(SCREENS_URL)
             catalog = catalog?.withScreens(t)
             texts.put("screens", t); Prefs["screensAt"] = now().toString()
+        }
+        if (patches == null || now() - (Prefs["patchesAt"]?.toLongOrNull() ?: 0) !in 0..DAY) runCatching {
+            val t = fetchText(PATCHES_URL)
+            useScreenPatches(t)
+            catalog = catalog?.copy()          // (the pages look again)
+            texts.put("patches", t); Prefs["patchesAt"] = now().toString()
         }
     }
 
@@ -290,7 +298,7 @@ object Crate {
             block(transport)
         } finally { if (flow == null) { release?.invoke(); release = null } }
     }
-    suspend fun mirror(id: Identity, draw: (IntArray) -> Unit) = inspect { mirrorScreen(it, id, onUnit?.hasScreenPatch == true, draw) }
+    suspend fun mirror(id: Identity, draw: (IntArray) -> Unit) = inspect { mirrorScreen(it, id, onUnit?.hasScreenPatch == true, draw = draw) }
 
     fun check(chosen: DeviceDesc? = null) = act {
         if (probing || flow != null) return@act
@@ -310,7 +318,21 @@ object Crate {
                 checkedPort = port?.id; midiName = port?.name
                 if (p is Probe.Running) { edit { l -> l.reconcile(p.identity.text, catalog, now()) }; installer.forgetInterrupted() }
             }
-        } finally { probing = false }
+        } finally { probing = false; keepAsking() }
+    }
+    /** An FM-1 that does not answer is asked again by itself, without a word, for as long as it is there. */
+    private var asking: Job? = null
+    private fun keepAsking() {
+        asking?.cancel()
+        asking = scope.launch {
+            while (probe is Probe.Silent || probe is Probe.Locked) {
+                delay(3000)
+                if (probing || flow != null || document.asDynamic().visibilityState != "visible") continue
+                var p: Probe = Probe.Silent
+                runCatching { inspect { p = probeDevice(it, tries = 3) } }
+                if (p != probe && !probing && flow == null) { if (p is Probe.Silent || p is Probe.Locked || p is Probe.NotFound) probe = p else check() }
+            }
+        }
     }
     val onUnit: InstallRecord? get() {
         val p = probe as? Probe.Running ?: return lib.current

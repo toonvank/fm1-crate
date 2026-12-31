@@ -46,7 +46,8 @@ fun UnitScreen(vm: CrateViewModel) {
         p is Probe.Running -> "Connected"
         p is Probe.InUpdateMode -> "Waiting for firmware"
         p is Probe.Multiple -> "Several MIDI ports found"
-        p is Probe.Silent -> "Connected, but not answering"
+        p is Probe.Silent -> "Connected, but not answering yet"
+        p is Probe.Locked -> "In use by another app"
         else -> "Not connected"
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), Arrangement.spacedBy(14.dp)) {

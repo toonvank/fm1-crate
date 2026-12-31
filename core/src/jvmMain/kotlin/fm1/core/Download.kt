@@ -12,7 +12,9 @@ class CatalogRepository(
     private val minAgeMs: Long = 24L * 3600 * 1000,
 ) {
     private val screensFile = File(cacheFile.path.removeSuffix(".json") + "-screens.json")
-    fun cached(): Catalog? = runCatching { CatalogParser.parse(cacheFile.readText()).withScreens(runCatching { screensFile.readText() }.getOrNull()) }.getOrNull()
+    private val patchesFile = File(cacheFile.path.removeSuffix(".json") + "-patches.txt")
+    private fun kept(f: File) = runCatching { f.readText() }.getOrNull()
+    fun cached(): Catalog? = runCatching { useScreenPatches(kept(patchesFile)); CatalogParser.parse(cacheFile.readText()).withScreens(kept(screensFile)) }.getOrNull()
     fun cacheAgeMs(): Long? = if (cacheFile.exists()) now() - cacheFile.lastModified() else null
     fun mayRefresh(): Boolean = cacheAgeMs()?.let { it >= minAgeMs } ?: true
 
@@ -28,13 +30,14 @@ class CatalogRepository(
         } catch (e: Exception) { cached() ?: throw e }
     }
 
-    /** [c] with today's list of live screens. That list is an extra: without it, what was known before stays. */
+    /** [c] with today's lists of live screens and of patches for them. They are extras: without them, what was known before stays. */
     fun screens(c: Catalog): Catalog {
-        if (!screensFile.exists() || now() - screensFile.lastModified() >= minAgeMs) runCatching {
-            val text = fetch(SCREENS_URL)
-            screensFile.writeText(text); screensFile.setLastModified(now())
+        for ((f, url) in listOf(screensFile to SCREENS_URL, patchesFile to PATCHES_URL)) if (!f.exists() || now() - f.lastModified() >= minAgeMs) runCatching {
+            val text = fetch(url)
+            f.writeText(text); f.setLastModified(now())
         }
-        return c.withScreens(runCatching { screensFile.readText() }.getOrNull())
+        useScreenPatches(kept(patchesFile))
+        return c.withScreens(kept(screensFile))
     }
 }
 
