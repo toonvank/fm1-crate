@@ -87,7 +87,7 @@ private fun Confirm(ins: Installer, f: Flow.Prompt) {
     }
     if (f is Flow.Confirm && f.canMake) Panel {
         Text("Live screen", style = MaterialTheme.typography.titleMedium)
-        Text("Nobody has tried a live screen on this one yet. Crate can work out where it goes and try it in its own emulator, here on your phone. That takes a few minutes. Nothing is sent to your FM-1 until you install.", style = MaterialTheme.typography.bodySmall)
+        Text("Nobody has tried a live screen on this one yet. Crate can work out where it goes and try it in its own emulator, here on your phone. That takes about a minute. Nothing is sent to your FM-1 until you install.", style = MaterialTheme.typography.bodySmall)
         FilledTonalButton(ins::makeScreen) { Text("Try it") }
     }
     if (f is Flow.Confirm && f.noScreen != null) Note(Problem(Severity.INFO, "no-screen", "No live screen for this one: ${f.noScreen}. It installs as it is."))
