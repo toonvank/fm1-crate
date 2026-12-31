@@ -11,7 +11,8 @@ sealed interface UpdateEvent {
 }
 
 sealed interface UpdateResult {
-    data class Success(val identity: String?, val verified: Boolean) : UpdateResult
+    /** [note]: what is still to be said about it. */
+    data class Success(val identity: String?, val verified: Boolean, val note: String? = null) : UpdateResult
     /** Dry run: the unit staged nothing and still runs its old firmware. */
     data class DryRunOk(val identity: String, val bytesServed: Long) : UpdateResult
     /** Refused before any write. */
@@ -48,6 +49,8 @@ class UpdateSession(
     private class Stalled(val phase: Phase) : Exception()
     private class Fatal(val phase: Phase, msg: String) : Exception(msg)
     private var served = 0L
+    /** FM1 Open was on it: it replaced V15's sounds. */
+    private var fromOpen = false
     /** Ids of other MIDI gear attached when we started: never probed. Anything else that appears is a candidate. */
     private var bystanders: Set<Int> = emptySet()
     private fun candidate(d: DeviceDesc) = looksFm1(d) || d.id !in bystanders
@@ -84,8 +87,13 @@ class UpdateSession(
                 if (id == null) return UpdateResult.Refused(
                     listOf(Problem(Severity.BLOCK, "no-answer", "The FM-1 did not answer the identity request.")))
                 log("Identity: ${id.text}")
-                val problems = if (installerOnly) Preflight.checkBootloader(id, pkg) else Preflight.check(id, pkg, chipClass, open = isOpen(link, id, timing.identityMs))
+                val open = !installerOnly && isOpen(link, id, timing.identityMs)
+                val problems = if (installerOnly) Preflight.checkBootloader(id, pkg) else Preflight.check(id, pkg, chipClass, open = open)
                 if (Preflight.blocked(problems)) return UpdateResult.Refused(problems)
+                if (open && !dryRun) {
+                    permit(link)?.let { return UpdateResult.Refused(listOf(Problem(Severity.BLOCK, "open-refused", it))) }
+                    fromOpen = true
+                }
 
                 current = Phase.STAGING
                 phase(Phase.STAGING, if (dryRun) "Dry run: serving the package" else "Sending the firmware")
@@ -112,6 +120,20 @@ class UpdateSession(
         } catch (e: Fatal) {
             return failedFor(e.phase, e.message ?: "protocol error")
         }
+    }
+
+    /** Asks FM1 Open to let this package on, as M-VAVE's own page does. Null, or why it won't. */
+    private suspend fun permit(link: SysexLink): String? {
+        val about = link.ask(Cmd.OPEN, ByteArray(0), timing.identityMs)
+        fun le(at: Int, n: Int) = (0 until n).sumOf { (about!![at + it].toInt() and 255) shl (8 * it) }
+        if (about == null || about.size != 47 || about[4].toInt() != 1 || about[5] !in 0..7 || about[7].toInt() != 1 || le(8, 2) != 512 || le(10, 4) != 0x100000)
+            return "This FM1 Open updates in a way that Crate does not know. Nothing was written. M-VAVE's own page can put V15 on it: open.m-vave.com/fm1-workbench"
+        if (about[6].toInt() != 0) return "The FM-1 is still busy with another update. Unplug it and switch it off, then on again, and try once more. Nothing was written."
+        val n = pkg.logical.size
+        val answer = link.ask(Cmd.PERMIT, byteArrayOf(1, about[5]) + ByteArray(4) { (n shr (8 * it)).toByte() } + pkg.sha256.hexToByteArray(), timing.identityMs)
+        log("FM1 Open, asked to make way for ${pkg.product}: ${answer?.toHexString() ?: "no answer"}")
+        return if (answer != null && answer.size == 1 && answer[0].toInt() == 0) null
+            else "The firmware on your FM-1 did not let V15 on. Nothing was written. M-VAVE's own page can put V15 on it: open.m-vave.com/fm1-workbench"
     }
 
     /**
@@ -195,12 +217,22 @@ class UpdateSession(
         phase(Phase.VERIFYING, "Checking the new firmware")
         val reported = try {
             if (exact && id.text != pkg.product && Identities.matches(id.text, pkg.product)) screenProduct(bl, id) else id.text
-        } catch (_: LinkLost) { null } finally { runCatching { bl.close() } }
+        } catch (_: LinkLost) { null }
         val ok = if (exact) reported == pkg.product else Identities.matches(id.text, pkg.product)
+        val note = try { if (ok && fromOpen && Preflight.isStockProduct(id.text)) sounds(bl) else null } finally { runCatching { bl.close() } }
         // A firmware may give the unit a name of its own. It just told us who it is, so it can be found again.
         if (ok) bl.desc?.takeIf { !looksFm1(it) }?.let { transport.learned(it) }
         phase(Phase.DONE, if (ok) "Done: the FM-1 reports ${reported}" else "Could not confirm ${pkg.product}. The FM-1 reports ${reported ?: id.text}.")
-        return UpdateResult.Success(if (ok) id.text else reported ?: id.text, ok)
+        return UpdateResult.Success(if (ok) id.text else reported ?: id.text, ok, note)
+    }
+
+    /** V15's own sounds: FM1 Open keeps other things in their place. Null, or what is wrong now. */
+    private suspend fun sounds(link: SysexLink): String? {
+        val bank = runCatching { factorySounds(pkg) }.getOrNull() ?: return null.also { log("no sounds in this package") }
+        phase(Phase.VERIFYING, "Putting V15's sounds back")
+        val right = putSounds(link, bank, timing.receiveMs)
+        log(if (right) "V15's sounds are back" else "V15's sounds were not all written")
+        return if (right) null else "V15 is on it, but its own sounds could not be put back. M-VAVE's own page can do that: open.m-vave.com/fm1-workbench"
     }
 
     /** Unknown devices that failed to identify themselves: never retried (a keyboard that appeared mid-install). */
@@ -302,4 +334,16 @@ class UpdateSession(
             }
         } catch (e: LinkLost) { return true }
     }
+}
+
+/** The four banks of sounds of the official V15, 4 KB at a time, as M-VAVE's own page writes them. False: it did not take them all. */
+internal suspend fun putSounds(link: SysexLink, bank: ByteArray, ms: Long): Boolean {
+    require(bank.size == 16384)
+    suspend fun done(cmd: Int, body: ByteArray) = link.ask(cmd, body, ms, Cmd.DONE)?.let { it.size == 1 && it[0].toInt() == 0 } == true
+    fun place(at: Int) = byteArrayOf(5, at.toByte(), (at shr 8).toByte(), 0, 0)
+    return try {
+        (0 until bank.size step 4096).all { b ->
+            done(Cmd.CLEAR, place(b)) && (b until b + 4096 step 512).all { at -> done(Cmd.STORE, place(at) + byteArrayOf(0, 2, 0) + bank.copyOfRange(at, at + 512)) }
+        }
+    } catch (_: LinkLost) { false }
 }

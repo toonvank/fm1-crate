@@ -90,6 +90,7 @@ private fun Finished(f: Flow.Finished, e: CatalogEntry?) {
                 return
             }
             H2 { Text(if (r.verified) "It's on your FM-1. Have fun!" else "Could not verify the install. The FM-1 reports ${r.identity} instead of ${f.pkg.product}.") }
+            r.note?.let { P { Text(it) } }
             if (e != null && r.verified) { P { Text("Rate it now or later:") }; Stars(c.lib.mark(e.id).rating) { c.rate(e.id, it) }; Div({ classes("row") }) { Btn("Favourite", "heart", fill = c.lib.mark(e.id).fav) { c.toggleFav(e.id) }; Link(e.cheat, "Cheat sheet", "btn") } }
             Btn("Done", kind = "main wide") { c.closeInstall() }
             c.queue.firstOrNull()?.let { P({ classes("hint") }) { Text("Next in your queue: ${it.name}") } }

@@ -109,6 +109,7 @@ private fun Success(vm: CrateViewModel, e: CatalogEntry?, f: Flow.Finished, r: U
     }
     val c = LocalContext.current
     Text(if (r.verified) "It's on your FM-1. Have fun!" else "Could not verify the install. The FM-1 reports ${r.identity} instead of ${f.pkg.product}.", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+    r.note?.let { Text(it, textAlign = TextAlign.Center) }
     if (e != null && r.verified) {
         Text("Rate it now or later:")
         Stars(vm.lib.mark(e.id).rating, 52.dp) { vm.rate(e.id, it) }

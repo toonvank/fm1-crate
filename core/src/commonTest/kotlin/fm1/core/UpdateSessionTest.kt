@@ -183,12 +183,21 @@ class UpdateSessionTest {
         }
     }
 
-    @Test fun neverWritesOverFm1Open() = runTest {
-        val stock = makePackage("FM-1_015")
-        val dev = MockFm1(backgroundScope, stock, "FM-1_8000014").also { it.open = true; it.start() }
-        assertEquals(listOf("fm1-open"), assertIs<UpdateResult.Refused>(UpdateSession(dev, stock, timing = fast).run()).problems.filter { it.severity == Severity.BLOCK }.map { it.code })
-        assertEquals(0, dev.upgradeCount)
-        assertEquals(Probe.Running(Identity("FM-1_8000014"), open = true), probeDevice(dev))
+    @Test fun fm1OpenMakesWayForV15Only() = runTest {
+        suspend fun put(product: String, refuses: Boolean): Pair<MockFm1, UpdateResult> {
+            val pkg = makePackage(product, ownLoader = true)
+            val dev = MockFm1(backgroundScope, pkg, "FM-1_8000014").also { it.open = true; it.refusesPermit = refuses; it.start() }
+            assertEquals(Probe.Running(Identity("FM-1_8000014"), open = true), probeDevice(dev))
+            return dev to UpdateSession(dev, pkg, timing = fast).run()
+        }
+        for ((product, refuses, why) in listOf(Triple("FM-1_920", false, "fm1-open"), Triple("FM-1_015", true, "open-refused"))) {
+            val (dev, r) = put(product, refuses)
+            assertEquals(listOf(why), assertIs<UpdateResult.Refused>(r).problems.filter { it.severity == Severity.BLOCK }.map { it.code })
+            assertEquals(0, dev.upgradeCount); assertEquals("FM-1_8000014", dev.identity)
+        }
+        val (dev, r) = put("FM-1_015", false)
+        assertEquals(UpdateResult.Success("FM-1_015", true), r)
+        assertEquals(1, dev.upgradeCount)
     }
 
     /** An update of FM1 Open that was cut off leaves it waiting under a name of its own. V15 finishes that too. */

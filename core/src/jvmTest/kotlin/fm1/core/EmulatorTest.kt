@@ -73,6 +73,49 @@ class EmulatorTest {
         assertEquals(emptyList(), wrong)
     }
 
+    private fun holds(unit: Cable, sounds: ByteArray): Boolean {
+        val f = File.createTempFile("fm1", ".bin").let { unit.tell("f $it"); it.readBytes().also { _ -> it.delete() } }
+        return (0..f.size - sounds.size step 256).any { at -> sounds.indices.all { f[at + it] == sounds[it] } }
+    }
+
+    /**
+     * Real firmwares built on FM1 Open (FM1_TEST_OPEN: their hashes) let the real V15 on, and restart into its update loader. That one, M-VAVE's, does not get
+     * as far as USB in the emulator, whatever was on it before: so this ends there, with everything sent and accepted.
+     */
+    @Test fun fm1OpenLetsV15On() {
+        val program = System.getenv("FM1_EMULATOR") ?: return
+        val dir = File(System.getenv("FM1_TEST_PACKAGES")!!); val stock = FirmwarePackage.parse(File(dir, "$STOCK_SHA.fwsc").readBytes())
+        for (name in (System.getenv("FM1_TEST_OPEN") ?: return).split(',')) Cable(program, File(dir, "$name.fwsc")) { 0 }.use { unit ->
+            runTest(timeout = kotlin.time.Duration.parse("5m")) {
+                unit.restartClock { testScheduler.currentTime }
+                delay(4000)
+                val was = assertIs<Probe.Running>(probeDevice(unit)); val log = ArrayList<String>()
+                val r = UpdateSession(unit, stock, timing = Timing(deviceAppearMs = 9000), expected = was.identity) { if (it !is UpdateEvent.Progress) log += it.toString() }.run()
+                println("$name: ${was.identity.text}, open ${was.open}: ${(r as? UpdateResult.Failed)?.phase ?: r}")
+                assertEquals(was.open, log.any { "asked to make way for FM-1_015: 00" in it }, log.joinToString("\n"))
+                if (r !is UpdateResult.Success) assertEquals(Phase.WAIT_LOADER, assertIs<UpdateResult.Failed>(r, log.joinToString("\n")).phase)
+            }
+        }
+    }
+
+    /** The real V15 takes its own sounds, after something else was in their place. */
+    @Test fun v15GetsItsSoundsBack() {
+        val program = System.getenv("FM1_EMULATOR") ?: return
+        val file = File(System.getenv("FM1_TEST_PACKAGES")!!, "$STOCK_SHA.fwsc").takeIf { it.exists() } ?: return
+        val sounds = factorySounds(FirmwarePackage.parse(file.readBytes())); val other = ByteArray(sounds.size) { (it * 7 shr 3 and 127).toByte() }
+        Cable(program, file) { 0 }.use { unit ->
+            runTest(timeout = kotlin.time.Duration.parse("5m")) {
+                unit.restartClock { testScheduler.currentTime }
+                delay(4000)
+                suspend fun put(b: ByteArray) = assertNotNull(unit.open(2000) { true }).use { putSounds(it, b, 8000) }
+                assertTrue(put(other)); assertTrue(holds(unit, other)); assertFalse(holds(unit, sounds))
+                assertTrue(put(sounds)); assertTrue(holds(unit, sounds)); assertFalse(holds(unit, other))
+                assertEquals("FM-1_015", assertIs<Probe.Running>(probeDevice(unit)).identity.text)
+                println("V15 has its sounds again")
+            }
+        }
+    }
+
     private fun through(program: String, target: Pair<CatalogEntry, File>, base: File): String {
         val (e, file) = target; val patch = assertNotNull(e.screenPatch, "no patch for ${e.id}")
         val pkg = FirmwarePackage.parse(file.readBytes()); var told = ""

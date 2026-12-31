@@ -8,6 +8,12 @@ object Cmd {
     const val MBOOT = 0x12
     /** "Are you FM1 Open?", as M-VAVE's own workbench asks it. Only read, and only asked of a firmware whose code has FM1 Open's form ([Identity.mayBeOpen]). */
     const val OPEN = 0x31
+    /** To FM1 Open: this package may go on. It takes an update only after that. */
+    const val PERMIT = 0x32
+    /** To the official V15: make room for sounds, and put them there. It answers with [DONE]. */
+    const val CLEAR = 0x21
+    const val STORE = 0x22
+    const val DONE = 0x00
 }
 
 object Sysex {

@@ -98,12 +98,13 @@ class InstallTest {
         assertNull(r.journal())
     }
 
-    @Test fun fm1OpenIsSentToMVavesOwnPage() = runTest {
-        val r = rig("FM-1_8000014"); r.unit.open = true
-        r.installer.prepare(target) { synth.raw }; until("asked") { r.installer.flow is Flow.Confirm }
-        val stop = (r.installer.flow as Flow.Confirm).problems.single { it.severity == Severity.BLOCK }
-        assertEquals("fm1-open", stop.code); assertTrue("open.m-vave.com/fm1-workbench" in stop.message)
-        r.installer.confirm(); assertEquals(0, r.host.began); assertEquals(0, r.unit.upgradeCount)
+    /** FM1 Open only makes way for V15, so that goes first. (The rig's V15 is not the pinned file, so it ends there.) */
+    @Test fun fm1OpenGoesByWayOfV15() = runTest {
+        for (own in listOf(false, true)) {
+            val r = rig("FM-1_8000014"); r.unit.open = true
+            r.installer.prepare(target) { makePackage("FM-1_920", ownLoader = own).raw }; until("asked") { !r.installer.busy }
+            assertTrue((r.installer.flow as Flow.Error).message.contains("official")); assertEquals(0, r.unit.upgradeCount)
+        }
     }
 
     @Test fun changedFirmwareAfterConfirmationBlocksTheWrite() = runTest {

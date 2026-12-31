@@ -63,6 +63,9 @@ class MockFm1(private val scope: CoroutineScope, private var image: FirmwarePack
     var mbootQueries = 0
     /** FM1 Open, or a firmware built on it: answers M-VAVE's 0x31. [openQueries] counts every 0x31 the running firmware received. */
     var open = false
+    /** FM1 Open takes an update only when it was told which. [refusesPermit]: not even then. */
+    var permitted = false
+    var refusesPermit = false
     var openQueries = 0
     /** A custom firmware that takes no other one straight over it: it reads a little of the package and goes on as before. */
     var refusesDirect = false
@@ -98,6 +101,7 @@ class MockFm1(private val scope: CoroutineScope, private var image: FirmwarePack
             val msg = recv(e, 600_000) ?: return
             if (unitSilent) continue
             if (Sysex.isUpgrade(msg) && refusesDirect && image.ownLoader && !Identity(identity).isStock) { upgradeCount++; exchange(e, 0, 0, 512); continue }
+            if (Sysex.isUpgrade(msg) && open && !permitted) continue
             if (Sysex.isUpgrade(msg)) { upgradeCount++; if (step1(e)) { if (installerPackage) { e.dead = true; delay(3000); scope.launch { normalMode() } } else loaderMode(rebootDelay = 1500); return } else continue }
             val f = runCatching { Frame.decode(msg) }.getOrNull() ?: continue
             if (f.cmd == Cmd.IDENTITY) {
@@ -106,6 +110,11 @@ class MockFm1(private val scope: CoroutineScope, private var image: FirmwarePack
                     fullIdentity ?: continue
                 } else identity
                 e.toHost.send(Frame(Cmd.IDENTITY, reply.encodeToByteArray().copyOf(27)).encode())
+            }
+            if (f.cmd == Cmd.PERMIT && open) {
+                val n = image.logical.size
+                permitted = !refusesPermit && f.body.contentEquals(byteArrayOf(1, 7) + ByteArray(4) { (n shr (8 * it)).toByte() } + image.sha256.hexToByteArray())
+                e.toHost.send(Frame(Cmd.PERMIT, byteArrayOf(if (permitted) 0 else 1)).encode())
             }
             if (f.cmd == Cmd.OPEN) { openQueries++; if (open) e.toHost.send(Frame(Cmd.OPEN, "FMC1".encodeToByteArray() + byteArrayOf(1, 7, 0, 1, 0, 2, 0, 0, 0x10) + ByteArray(34)).encode()) }
         }
@@ -147,6 +156,7 @@ class MockFm1(private val scope: CoroutineScope, private var image: FirmwarePack
         } else askSuccess(e, Sysex.ADDR_DONE_OK)
         delay(500)
         identity = newIdentity
+        open = false
         e.dead = true
         delay(2000)
         postInstallDesc?.let { normalDesc = it }

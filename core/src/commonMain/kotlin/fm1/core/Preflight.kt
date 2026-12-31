@@ -56,7 +56,9 @@ object Preflight {
             return out
         }
         if (open) {
-            out += Problem(Severity.BLOCK, "fm1-open", "This FM-1 runs M-VAVE's FM1 Open, or a firmware built on it. Go back to V15 with M-VAVE's own page first, which also puts V15's sounds back: open.m-vave.com/fm1-workbench. After that, Crate can install anything again.")
+            // It lets go of the FM-1 for the official firmware only: see [Installer], which goes by way of V15.
+            if (!isStockProduct(pkg.product)) out += Problem(Severity.BLOCK, "fm1-open", "This FM-1 runs M-VAVE's FM1 Open, or a firmware built on it. The official V15 has to go on first, then this firmware.")
+            else out += Problem(Severity.INFO, "from-open", "This FM-1 runs M-VAVE's FM1 Open, or a firmware built on it. Crate also puts V15's own sounds back, which FM1 Open replaced.")
         } else if (!current.isStock && !isStockProduct(pkg.product) && !pkg.ownLoader) {
             out += Problem(Severity.BLOCK, "custom-over-custom", "This firmware comes with M-VAVE's own update loader, which other firmwares refuse. Install stock V15 first, then this firmware.")
         }

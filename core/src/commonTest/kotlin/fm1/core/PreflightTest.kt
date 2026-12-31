@@ -20,12 +20,10 @@ class PreflightTest {
         assertTrue(pkg.ownLoader); assertFalse(makePackage("FM-1_910").ownLoader)
         assertFalse(Preflight.blocked(Preflight.check(Identity("FM-1_900"), pkg)))
         assertTrue(Preflight.check(Identity("FM-1_8000014"), pkg, open = true).any { it.code == "fm1-open" })
+        assertFalse(Preflight.blocked(Preflight.check(Identity("FM-1_8000014"), makePackage("FM-1_015"), open = true)))
     }
 
     @Test fun customToStockAllowed() = assertFalse(codes(Identity("FM-1_900"), "FM-1_015").any { it.second == Severity.BLOCK })
-
-    @Test fun fm1OpenBlocked() = assertEquals(listOf("fm1-open"),
-        Preflight.check(Identity("FM-1_8000014"), makePackage("FM-1_015"), open = true).filter { it.severity == Severity.BLOCK }.map { it.code })
 
     /** 84 firmwares on the hub have a code that starts with FM-1_8; that alone says nothing. */
     @Test fun aCodeLikeFm1OpensIsNotEnough() = listOf("FM-1_860", "FM-1_8000500", "FM-1_81010400").forEach { code ->

@@ -88,6 +88,17 @@ internal suspend fun identify(link: SysexLink, identityMs: Long, full: Boolean =
     return Identified(null, pending)
 }
 
+/** Sends [cmd] and waits for its answer, which has the same number unless it is [reply]. Null: none came. */
+internal suspend fun SysexLink.ask(cmd: Int, body: ByteArray, ms: Long, reply: Int = cmd): ByteArray? {
+    send(Frame(cmd, body).encode())
+    var guard = 0
+    while (guard++ < 32) {
+        val f = runCatching { Frame.decode(receive(ms) ?: return null) }.onFailure { if (it is LinkLost || it is kotlinx.coroutines.CancellationException) throw it }.getOrNull() ?: continue
+        if (f.cmd == reply && f.body.isNotEmpty()) return f.body          // (an empty one is our own question, by way of MIDI through)
+    }
+    return null
+}
+
 /** Ask m-bootloader who it is. Null when nothing answers like it; never throws for a quiet device. */
 internal suspend fun queryMboot(link: SysexLink, ms: Long): MbootInfo? {
     try {

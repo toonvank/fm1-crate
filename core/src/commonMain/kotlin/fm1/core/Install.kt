@@ -161,20 +161,20 @@ class Installer(private val scope: CoroutineScope, val transport: Transport, pri
                     throw VerifyException("The FM-1 no longer reports the firmware you confirmed, or the release changed. Nothing was written.")
                 if (resuming && t.patches.isNotEmpty() && (p !is Probe.InUpdateMode || patchThatMade(pkg.sha256) == null))
                     throw VerifyException("The FM-1 is no longer waiting for this patch. Check My FM-1 again.")
-                val viaStock = p is Probe.Running && !p.identity.isStock && !Preflight.isStockProduct(pkg.product) && !open && !pkg.ownLoader
+                val viaStock = p is Probe.Running && !p.identity.isStock && !Preflight.isStockProduct(pkg.product) && (open || !pkg.ownLoader)
                 val jedec = when (newChip()) { true -> 0xB36014; false -> 0x856014; null -> null }
                 val notes = ArrayList(when (p) {
                     Probe.Multiple -> listOf(Problem(Severity.BLOCK, "multiple", MULTIPLE))
                     Probe.Silent -> listOf(Problem(Severity.BLOCK, "no-answer", "The firmware on your FM-1 does not answer. Hold OCT− while switching it on, or while plugging it in if it is on USB power. The screen stays black. Then install again: that works whatever is on it."))
                     Probe.Locked -> listOf(Problem(Severity.BLOCK, "no-answer", "Another app has the FM-1's MIDI port. Close other music and MIDI apps and installer pages, or unplug the FM-1 and plug it in again."))
-                    else -> Preflight.check(if (viaStock) Identity("FM-1_015") else id, pkg, t.chip, jedec, (p as? Probe.InUpdateMode)?.mboot, open)
+                    else -> Preflight.check(if (viaStock) Identity("FM-1_015") else id, pkg, t.chip, jedec, (p as? Probe.InUpdateMode)?.mboot, open && !viaStock)
                 })
                 if (Preflight.isStockProduct(pkg.product) && pkg.sha256 != STOCK_SHA)
                     notes.add(Problem(Severity.BLOCK, "unverified-stock", "This file claims a stock identity. Use Back to the official V15 for a verified copy."))
                 if (p is Probe.Running && !p.identity.isStock && !open && !Preflight.isStockProduct(pkg.product) && pkg.ownLoader)
                     notes.add(Problem(Severity.INFO, "direct", "One write. If the firmware on your FM-1 refuses it, nothing is written and Crate goes by way of the official V15 instead."))
                 if (viaStock) {
-                    notes.add(0, Problem(Severity.WARN, "via-stock", "Two writes: 1. Official V15 → 2. ${t.title}. ${t.title} comes with M-VAVE's own update loader, which the firmware on your FM-1 would refuse. Crate checks V15 before replacing it with ${t.title}."))
+                    notes.add(0, Problem(Severity.WARN, "via-stock", "Two writes: 1. Official V15 → 2. ${t.title}. " + (if (open) "Your FM-1 runs M-VAVE's FM1 Open, or a firmware built on it, which only makes way for the official V15." else "${t.title} comes with M-VAVE's own update loader, which the firmware on your FM-1 would refuse.") + " Crate checks V15 before replacing it with ${t.title}."))
                     if (id?.text == pkg.product) notes.add(Problem(Severity.WARN, "same-version", "The FM-1 already reports ${pkg.product}. Continue only if you intend to reinstall or update it."))
                 }
                 if (p is Probe.Running && !p.identity.isStock) notes.add(Problem(Severity.WARN, "leaving", "Back up sounds and songs with the current firmware's editor first. Switching firmware can erase them."))

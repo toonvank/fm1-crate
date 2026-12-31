@@ -138,6 +138,21 @@ internal fun buildLiveScreen(pkg: FirmwarePackage, recipe: ScreenRecipe, sender:
     return out
 }
 
+/** The official V15's four banks of 32 sounds, out of its package. */
+internal fun factorySounds(pkg: FirmwarePackage): ByteArray {
+    val log = pkg.logical
+    val n = Bytes(log.copyOf(64)).also { mask(it.b) }.u16(8)
+    ok(n in 1..12, "header")
+    val e = List(n) { Bytes(log.copyOfRange(64 + it * 80, 144 + it * 80)).also { e -> mask(e.b) } }.singleOrNull { it.u16(0) == 50 && it.name(64) == "USR" } ?: throw LayoutException("no sounds")
+    val at = e.i32(8); val size = e.i32(12); val stored = e.i32(16)
+    ok(size == 73226 && stored == 73248 && at in 0..log.size - stored, "sounds")
+    val b = log.copyOfRange(at, at + stored)
+    for (i in b.indices step 32) mask(b, i, minOf(i + 32, b.size), 0x980F xor ((at + i) shr 2) and 0xFFFF)
+    ok(crc16(b, 0, size) == e.u16(4), "sounds")
+    // (M-VAVE's own page checks this too)
+    return b.copyOf(16384).also { ok(sha256Hex(it) == "ecad0b8620f9d784d46c8da1e3c5de02c40214649ed8dec218026431046aad25", "sounds") }
+}
+
 /**
  * Where the sender goes ([at], in the application area), the limits to move, and the places where the firmware starts a transfer to its display.
  * [receives] and [sends]: where in RAM the firmware has its USB-MIDI packets. The chip does not tell the sender, those registers are write-only.
