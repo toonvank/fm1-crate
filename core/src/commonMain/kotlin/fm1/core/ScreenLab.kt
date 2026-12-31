@@ -53,3 +53,4 @@ internal fun keepScreen(p: ScreenPatch, line: String) { lines = lines.filterNot 
 /** One made here for this package, that can go on. */
 internal fun madeScreen(sha256: String): ScreenPatch? = made[sha256]?.takeIf { it.offered }
 internal fun madeRelease(sha256: String): ScreenPatch? = made.values.firstOrNull { it.result == sha256 }
+internal fun madeScreens(): List<ScreenPatch> = made.values.filter { it.offered }

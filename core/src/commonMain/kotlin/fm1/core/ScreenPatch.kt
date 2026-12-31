@@ -144,13 +144,16 @@ class NoScreenData internal constructor(private val source: ScreenSource?) : Ill
     }
 }
 
-internal fun Identity.mightHavePatch() = canTryMirror && known.offered.any {
+/** With the ones that were made here. */
+private val everyOffered get() = known.offered + madeScreens()
+
+internal fun Identity.mightHavePatch() = canTryMirror && everyOffered.any {
     text == it.product || text.length == 8 && Identities.matches(text, it.product)
 }
 
 /** Older firmwares answer the plain question in full. fm1-base shortens it to three digits. */
 internal suspend fun screenProduct(link: SysexLink, id: Identity): String? {
-    if (id.text.length != 8 || known.offered.none { id.text != it.product && Identities.matches(id.text, it.product) }) return id.text
+    if (id.text.length != 8 || everyOffered.none { id.text != it.product && Identities.matches(id.text, it.product) }) return id.text
     // A synth that is busy playing or painting takes its time. Without this answer Crate can't offer the patch.
     val answer = identify(link, 700, full = true, tries = 3).identity ?: return null
     return answer.text.takeIf { it != id.text && Identities.matches(id.text, it) }
