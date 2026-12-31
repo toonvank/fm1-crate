@@ -278,7 +278,7 @@ class CrateViewModel(private val app: Application) : AndroidViewModel(app) {
     private val midi = (app as CrateApp).midi
     val midiHub = (app as CrateApp).hub
     private val sim = Simulated.transport(AppScope.scope)
-    private val host = PhoneHost(app, packages, { catalog }, midiHub, { Simulated.expect(it) }) { r -> edit { it.installed(r) }; rescan() }
+    private val host = PhoneHost(app, packages, { catalog }, midiHub, { Simulated.expect(it) }, { lib.patchesOf(it) }) { r -> edit { it.installed(r) }; rescan() }
     val installer = Installer(AppScope.scope, sim ?: midi, phoneJournal(app), host, { catalog }, { newChip }, ::now)
     val flow get() = host.flow
     var probe by mutableStateOf<Probe?>(null); private set

@@ -7,19 +7,23 @@ import kotlin.concurrent.Volatile
  * the list has places and hashes, the code is in the app ([buildLiveScreen]), and only the very bytes that were tested are ever installed.
  */
 class ScreenPatch internal constructor(
-    val entryId: String, val version: String, val product: String,
-    val original: String, val result: String, private val recipe: ScreenRecipe?,
+    override val entryId: String, override val version: String, override val product: String,
+    override val original: String, override val result: String, private val recipe: ScreenRecipe?,
     /** The picture takes the USB connection's time, and this firmware then drops notes of its own. */
     val losesMidi: Boolean = false,
     /** It repaints only what changes: parts of the picture come when a page is changed. */
     val inParts: Boolean = false,
     /** False: made with a sender that worked in the emulator but never on an FM-1 (up to Crate 0.6.0: it read registers that are write-only). */
     val sends: Boolean = true,
-) {
+) : FirmwarePatch {
+    override val kind get() = PatchKind.LIVE_SCREEN
+    override val cautions get() = listOfNotNull("While you watch, some notes it sends over MIDI can get lost.".takeIf { losesMidi },
+        "It repaints only what changes, so the picture fills up as you change pages.".takeIf { inParts })
+
     /** Not any more when a later test failed. It is still recognised on an FM-1 that has it. */
     internal val offered get() = recipe != null
 
-    internal fun apply(pkg: FirmwarePackage): FirmwarePackage {
+    override fun apply(pkg: FirmwarePackage): FirmwarePackage {
         if (recipe == null || pkg.sha256 != original || pkg.product != product || !pkg.ownLoader || Preflight.isStockProduct(product))
             throw VerifyException("The original firmware does not match the live screen patch. Nothing was written.")
         val patched = try { FirmwarePackage.parse(buildLiveScreen(pkg, recipe, liveSender)) } catch (e: RuntimeException) { null }
@@ -90,11 +94,10 @@ val CatalogEntry.screenPatch: ScreenPatch? get() = known.originals[id to sha256]
         "m-vave-fm-1" in devices && installable && !sendsScreen
 }
 
-/** History stores the actual installed hash. Compare releases by the original so a patch isn't an update. */
-val InstallRecord.releaseSha get() = patchedReleases[sha256]?.original ?: sha256
-val InstallRecord.hasScreenPatch get() = patchedReleases[sha256]?.sends == true
+private val InstallRecord.liveScreen get() = patchesIn(sha256).firstNotNullOfOrNull { it as? ScreenPatch }
+val InstallRecord.hasScreenPatch get() = liveScreen?.sends == true
 /** One of the first patches, which don't work: the firmware is fine, its screen needs the patch again. */
-val InstallRecord.hasDeadScreenPatch get() = patchedReleases[sha256]?.sends == false
+val InstallRecord.hasDeadScreenPatch get() = liveScreen?.sends == false
 
 /** The actual port and both identity replies from the failed viewing session. */
 class ScreenSource internal constructor(val port: Int, val identity: Identity, val product: String)
@@ -115,8 +118,8 @@ class NoScreenData internal constructor(private val source: ScreenSource?) : Ill
 ) {
     fun hint(current: InstallRecord?): String = when {
         current?.hasScreenPatch == true -> "No screen data yet. Try again and turn a knob or change pages on the FM-1 to refresh the display."
-        current?.hasDeadScreenPatch == true -> "The live screen patch on this FM-1 is an early one that doesn't work. Install ${current.name} once more with Add live screen."
-        source != null -> "No screen data. Crate couldn't confirm which release is installed. Choose your firmware in Discover, then Install → Add live screen if available."
+        current?.hasDeadScreenPatch == true -> "The live screen patch on this FM-1 is an early one that doesn't work. Install ${current.name.substringBefore(" · ")} once more with Live screen switched on."
+        source != null -> "No screen data. Crate couldn't confirm which release is installed. Choose your firmware in Discover, then Install, and switch on Live screen if it is there."
         else -> message.orEmpty()
     }
 

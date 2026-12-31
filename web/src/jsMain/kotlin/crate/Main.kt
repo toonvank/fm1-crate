@@ -3,6 +3,7 @@ package crate
 import androidx.compose.runtime.*
 import fm1.core.*
 import kotlinx.browser.document
+import org.jetbrains.compose.web.attributes.disabled
 import org.jetbrains.compose.web.dom.*
 import org.jetbrains.compose.web.dom.Text
 import org.jetbrains.compose.web.renderComposable
@@ -42,15 +43,21 @@ private fun App() {
 private fun InstallDialog(f: Flow) {
     val c = Crate; val e = c.entry(f.target?.entryId)
     Dialog({ c.closeInstall() }, "install") {
-        Cover(e, f.target?.title ?: "FM-1", if (f is Flow.Prompt && f.patch != null) "compact" else "mid")
-        H1 { Text(if (f is Flow.Prompt && f.target.live && f.patch != null) "Patch ${f.target.title} for live screen?" else f.target?.title ?: "FM-1") }
+        Cover(e, f.target?.title ?: "FM-1", if (f is Flow.ScreenPrompt || f is Flow.Confirm && f.options.isNotEmpty()) "compact" else "mid")
+        H1 { Text((f as? Flow.Prompt)?.heading ?: f.target?.title ?: "FM-1") }
         when (f) {
             is Flow.Preparing -> { P { Text(f.text) }; Bar(f.frac); Btn("Cancel") { c.closeInstall() } }
             is Flow.Prompt -> {
                 val blocked = Preflight.blocked(f.problems)
+                if (!blocked && f is Flow.Confirm && f.options.isNotEmpty()) Panel("addons") {
+                    H3 { Text("Add to ${f.target.title}") }
+                    for (o in f.options) Label(null, { classes("check") }) {
+                        CheckboxInput(o.on) { if (!o.free) disabled(); onChange { c.installer.toggle(o.kind) } }
+                        Span { B { Text(o.kind.title) }; Br(); Text(if (o.free) o.kind.about else "Doesn't go together with what is switched on.") }
+                    }
+                }
                 for (p in f.problems.filter { !blocked || it.severity == Severity.BLOCK }.sortedBy { it.severity }) Note(p)
                 if (blocked) Btn("Close", kind = "main wide") { c.closeInstall() } else {
-                    if (f.canToggleLive) Btn(if (f.target.live) "Use original firmware" else "Add live screen", "tv") { c.installer.toggleLiveScreen() }
                     Btn(f.action, "usb", "main wide large") { c.confirmInstall() }
                     Btn("Not now") { c.closeInstall() }
                     // A viewer can open this dialog while someone is playing. Default to the safe choice.
@@ -89,7 +96,7 @@ private fun Finished(f: Flow.Finished, e: CatalogEntry?) {
         }
         is UpdateResult.Failed -> {
             Panel("bad") { H3 { Text(if (f.onStock) "Your FM-1 is on the official V15" else if (r.resumable) "Not finished yet" else "Not installed") }; P { Text(r.message) }; Ul { for (l in Recovery.forFailure(r)) Li { Text(l) } } }
-            if (!f.target.live || r.resumable) Btn(if (r.resumable) "Resume" else "Try again", kind = "main wide") { c.retryInstall() }
+            if (!f.target.fromViewer || r.resumable) Btn(if (r.resumable) "Resume" else "Try again", kind = "main wide") { c.retryInstall() }
             Div({ classes("row") }) { Btn("Close") { c.closeInstall() }; Link("$HUB_URL/tools/rescue/", "Rescue guide", "btn") }
             Pre { Text(f.log.takeLast(12).joinToString("\n")) }
         }

@@ -24,7 +24,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import fm1.core.CatalogEntry
 import fm1.core.releaseSha
-import fm1.core.screenPatch
+import fm1.core.patchHint
+import fm1.core.patches
 
 @Composable
 private fun Label(icon: ImageVector, text: String) { Icon(icon, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text(text) }
@@ -75,6 +76,7 @@ private fun Facts(vm: CrateViewModel, e: CatalogEntry) {
                 if (p != null) { CircularWavyProgressIndicator({ p }, Modifier.size(24.dp)); Spacer(Modifier.width(8.dp)); Text("Try it") } else Label(Icons.Rounded.PlayArrow, "Try it")
             }
         } else Button({ c.web(e.makerPage) }, Modifier.fillMaxWidth().height(56.dp)) { Label(Icons.AutoMirrored.Rounded.OpenInNew, "Install from the maker's page") }
+        if (e.installable) e.patchHint?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ToggleButton(m.wish, { vm.toggleWish(id) }, Modifier.weight(1f)) { Label(if (m.wish) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, "Wishlist") }
             if (e.installable) ToggleButton(m.queue != null, { vm.toggleQueue(e) }, Modifier.weight(1f)) { Label(if (m.queue != null) Icons.AutoMirrored.Rounded.PlaylistAddCheck else Icons.AutoMirrored.Rounded.PlaylistAdd, "Queue") }
@@ -93,7 +95,7 @@ private fun Facts(vm: CrateViewModel, e: CatalogEntry) {
             e.license?.let { Tag(it) }
             if (e.builtFromSource) Tag("built from source")
             if (e.sendsScreen) Tag("live screen")
-            if (e.screenPatch != null) Tag("live screen patch available")
+            for (k in e.patches.map { it.kind }.distinct()) Tag("+ ${k.title.lowercase()}")
             if (e.usbKeyboard) Tag("can act as a USB keyboard")
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

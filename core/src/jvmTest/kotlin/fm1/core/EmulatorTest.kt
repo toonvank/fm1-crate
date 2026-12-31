@@ -94,7 +94,7 @@ class EmulatorTest {
                 while (installer.busy) delay(50)
                 val ask = assertIs<Flow.Confirm>(installer.flow)
                 assertFalse(Preflight.blocked(ask.problems), ask.problems.joinToString { it.message })
-                if (live) { assertTrue(ask.canToggleLive); installer.toggleLiveScreen() }
+                if (live) { assertTrue(ask.options.single().free); installer.toggle(PatchKind.LIVE_SCREEN) }
                 installer.confirm()
                 while (installer.busy) delay(100)
                 val end = assertIs<Flow.Finished>(installer.flow)

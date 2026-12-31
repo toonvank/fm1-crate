@@ -66,7 +66,7 @@ class RealFilesTest {
         val first = installer()
         first.prepareScreen(offer) { error("Cancelling must not download anything") }
         val prompt = assertIs<Flow.ScreenPrompt>(first.finish())
-        assertTrue(prompt.target.live && !prompt.canToggleLive)
+        assertTrue(prompt.target.live && prompt.target.fromViewer)
         assertTrue(prompt.problems.any { it.code == "screen-patch" && patch.version in it.message })
         first.dismiss()
         first.confirm()
@@ -83,8 +83,8 @@ class RealFilesTest {
         first.dismiss()
         unit.refusesDirect = false
         first.prepare(Target(e.name, e.id, e.version, e.chip, true)) { pkg.raw }
-        assertTrue(assertIs<Flow.Confirm>(first.finish()).canToggleLive)
-        first.toggleLiveScreen()
+        assertEquals(PatchOption(PatchKind.LIVE_SCREEN, on = false, free = true), assertIs<Flow.Confirm>(first.finish()).options.single())
+        first.toggle(PatchKind.LIVE_SCREEN)
         unit.stallStep2After = 2
         first.confirm()
         val cut = assertIs<UpdateResult.Failed>(assertIs<Flow.Finished>(first.finish()).result)
@@ -101,7 +101,7 @@ class RealFilesTest {
         cache[patch.result] = savedPatch
         restarted.resume()
         val resume = assertIs<Flow.Confirm>(restarted.finish())
-        assertTrue(resume.target.live && !resume.canToggleLive)
+        assertTrue(resume.target.live && resume.resumes && resume.options.isEmpty())
         assertEquals(patch.result, resume.pkg.sha256)
         restarted.confirm()
         assertEquals(UpdateResult.Success(short.text, true), assertIs<Flow.Finished>(restarted.finish()).result)

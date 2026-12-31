@@ -14,7 +14,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /** The phone's side of an install: where packages are kept, staying awake, and the notification. The install itself is [Installer]. */
-class PhoneHost(private val c: Context, private val store: PackageStore, private val catalog: () -> Catalog?, private val hub: MidiHub, private val onPackage: (FirmwarePackage) -> Unit, private val onInstalled: (InstallRecord) -> Unit) : InstallHost {
+class PhoneHost(private val c: Context, private val store: PackageStore, private val catalog: () -> Catalog?, private val hub: MidiHub, private val onPackage: (FirmwarePackage) -> Unit, private val patches: (String) -> Set<PatchKind>, private val onInstalled: (InstallRecord) -> Unit) : InstallHost {
     var flow by mutableStateOf<Flow?>(null); private set
     private val wake = (c.getSystemService(Context.POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "crate:install")
     override fun show(flow: Flow?) { this.flow = flow }
@@ -32,6 +32,7 @@ class PhoneHost(private val c: Context, private val store: PackageStore, private
     override fun end() { InstallService.stop(c); if (wake.isHeld) wake.release(); hub.resume() }
     override fun expect(pkg: FirmwarePackage) = onPackage(pkg)
     override fun installed(r: InstallRecord) = onInstalled(r)
+    override fun patchesOf(entryId: String) = patches(entryId)
 }
 
 fun phoneJournal(c: Context) = InstallJournal(File(c.filesDir, "install.json"))

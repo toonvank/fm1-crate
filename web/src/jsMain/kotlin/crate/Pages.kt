@@ -155,6 +155,7 @@ fun Detail(id: String) {
                     Btn("Try it", "play", "large") { c.open(Route("try", id)) }
                 } else Link(e.makerPage, "Install from the maker's page", "btn main large")
             }
+            if (e.installable) e.patchHint?.let { P({ classes("hint") }) { Text(it) } }
             Div({ classes("row", "actions") }) {
                 Btn("Wishlist", "mark", if (m.wish) "on" else "", fill = m.wish) { c.toggleWish(id) }
                 if (e.installable) Btn(if (m.queue != null) "Queued" else "Queue", "queue", if (m.queue != null) "on" else "") { c.toggleQueue(e) }
@@ -165,7 +166,7 @@ fun Detail(id: String) {
             Div({ classes("tagrow") }) {
                 version(e.version)?.let { Tag(it) }; if (e.beta) Tag("beta"); ago(e.published ?: e.date)?.let { Tag("updated $it") }; Tag("${short(e.installs)} installs"); if (e.installs7 > 0) Tag("↑ ${short(e.installs7)} this week")
                 e.stars?.let { Tag("★ ${short(it)}") }; e.license?.let { Tag(it) }; if (e.builtFromSource) Tag("built from source"); if (e.sendsScreen) Tag("live screen"); if (e.usbKeyboard) Tag("can act as a USB keyboard")
-                if (e.screenPatch != null) Tag("live screen patch available")
+                for (k in e.patches.map { it.kind }.distinct()) Tag("+ ${k.title.lowercase()}")
             }
             if (e.bigScreen != null) Panel {
                 H3 { Text("On your monitor") }

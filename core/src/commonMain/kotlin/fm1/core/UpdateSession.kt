@@ -42,7 +42,7 @@ class UpdateSession(
     private val expected: Identity? = null,
     private val expectedPort: Int? = null,
     private val expectedProduct: String? = null,
-    private val live: Boolean = false,
+    private val exact: Boolean = false,
     private val onEvent: (UpdateEvent) -> Unit = {},
 ) {
     private class Stalled(val phase: Phase) : Exception()
@@ -194,9 +194,9 @@ class UpdateSession(
         val (bl, id) = back
         phase(Phase.VERIFYING, "Checking the new firmware")
         val reported = try {
-            if (live && id.text != pkg.product && Identities.matches(id.text, pkg.product)) screenProduct(bl, id) else id.text
+            if (exact && id.text != pkg.product && Identities.matches(id.text, pkg.product)) screenProduct(bl, id) else id.text
         } catch (_: LinkLost) { null } finally { runCatching { bl.close() } }
-        val ok = if (live) reported == pkg.product else Identities.matches(id.text, pkg.product)
+        val ok = if (exact) reported == pkg.product else Identities.matches(id.text, pkg.product)
         // A firmware may give the unit a name of its own. It just told us who it is, so it can be found again.
         if (ok) bl.desc?.takeIf { !looksFm1(it) }?.let { transport.learned(it) }
         phase(Phase.DONE, if (ok) "Done: the FM-1 reports ${reported}" else "Could not confirm ${pkg.product}. The FM-1 reports ${reported ?: id.text}.")

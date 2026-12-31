@@ -232,6 +232,7 @@ object Crate {
         }
         override fun end() { midiHub.installed(); if (onDesktop) Desktop.busy(false); window.onbeforeunload = null; runCatching { awake?.release() }; awake = null; release?.invoke(); release = null; scope.launch { rescan() } }
         override fun installed(r: InstallRecord) = edit { it.installed(r) }
+        override fun patchesOf(entryId: String) = lib.patchesOf(entryId)
     }
     val installer = Installer(scope, midi, InstallJournal(::now, { Prefs["install"] }) { Prefs["install"] = it }, host, { catalog }, { newChip }, ::now)
 

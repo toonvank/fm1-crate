@@ -9,7 +9,13 @@ import kotlin.concurrent.Volatile
 const val STOCK_SHA = "db1642b2b6fa5c2cccb11ffd13878068bb28601678d3644049f99dc40e7edb8a"
 
 /** What to install. [entryId] is null for a file of the user's own. [listed]: it is on the hub's list. */
-data class Target(val title: String, val entryId: String?, val version: String?, val chip: String, val listed: Boolean, val live: Boolean = false)
+data class Target(val title: String, val entryId: String?, val version: String?, val chip: String, val listed: Boolean,
+    /** What goes on with it. */
+    val patches: Set<PatchKind> = emptySet(),
+    /** The live screen found no picture and offered this, for the very firmware that is on the FM-1: anything else than one write of exactly that is off. */
+    val fromViewer: Boolean = false) {
+    val live get() = PatchKind.LIVE_SCREEN in patches
+}
 
 /** Where an install stands, for the screen. */
 sealed interface Flow {
@@ -18,37 +24,49 @@ sealed interface Flow {
     sealed interface Prompt : Flow {
         override val target: Target
         val checks: List<Problem>
-        val patch: ScreenPatch?
-        val canToggleLive get() = patch != null && this is Confirm
-        val action get() = when {
-            target.live && patch != null -> "Patch & show live screen"
-            target.live -> "Resume live screen install"
-            this is Confirm && stock != null -> "Install both steps"
-            else -> "Install on my FM-1"
-        }
-        val problems: List<Problem> get() {
-            val live = patch?.takeIf { target.live } ?: return checks
-            val intro = if (this is ScreenPrompt) "No picture from ${target.title}. " else ""
-            return listOf(
-                Problem(Severity.WARN, "screen-patch",
-                    "${intro}Crate will replace the firmware with ${target.title} ${live.version} plus live screen and restart your FM-1. " +
-                        "Tested in an emulator only. Back up sounds and songs first. They could be erased." +
-                        (if (live.losesMidi) " While you watch its screen, some notes it sends over MIDI can get lost." else "") +
-                        if (live.inParts) " It repaints only what changes, so the picture fills up as you change pages." else ""),
-                Problem(Severity.WARN, "power", "Keep the FM-1 powered and the USB cable connected until it restarts. Allow about a minute.")
-            ) + checks.filterNot {
-                it.severity != Severity.BLOCK && it.code in setOf("direct", "same-version", "leaving", "power")
-            }
-        }
+        /** What goes on with the firmware, in order. */
+        val chosen: List<FirmwarePatch>
+        val heading: String get() = target.title
+        val action: String
+        val problems: List<Problem>
     }
     /** A viewer already knows the device and exact target. Defer even the download until the user agrees. */
-    class ScreenPrompt internal constructor(override val target: Target, override val patch: ScreenPatch,
+    class ScreenPrompt internal constructor(override val target: Target, val patch: ScreenPatch,
         override val checks: List<Problem>, internal val source: ScreenSource,
-        internal val fetch: suspend ((Long, Long?) -> Unit) -> ByteArray) : Prompt
-    /** [stock] is present when V15 must go on first. */
+        internal val fetch: suspend ((Long, Long?) -> Unit) -> ByteArray) : Prompt {
+        override val chosen get() = listOf(patch)
+        override val heading get() = "Patch ${target.title} for live screen?"
+        override val action get() = "Patch & show live screen"
+        override val problems get() = listOf(
+            Problem(Severity.WARN, "screen-patch", (listOf("No picture from ${target.title}. Crate will replace the firmware with ${target.title} ${patch.version} plus live screen and restart your FM-1.",
+                PATCHED, "Back up sounds and songs first. They could be erased.") + patch.cautions).joinToString(" ")),
+            Problem(Severity.WARN, "power", "Keep the FM-1 powered and the USB cable connected until it restarts. Allow about a minute.")
+        ) + checks.filterNot { it.severity != Severity.BLOCK && it.code == "power" }
+    }
+    /** [stock] is present when V15 must go on first. [available]: every patch there is for this package, see [CatalogEntry.patches]. */
     data class Confirm(override val target: Target, val pkg: FirmwarePackage, override val checks: List<Problem>, val stock: FirmwarePackage?,
-        val current: Identity?, override val patch: ScreenPatch? = null,
-        val portId: Int? = null, val currentProduct: String? = null) : Prompt
+        val current: Identity?, val available: List<FirmwarePatch> = emptyList(),
+        val portId: Int? = null, val currentProduct: String? = null) : Prompt {
+        private fun combined(kinds: Set<PatchKind>) = available.chain(pkg.sha256, kinds)
+        override val chosen get() = combined(target.patches).orEmpty()
+        /** A switch each. */
+        val options: List<PatchOption> get() = available.map { it.kind }.distinct().filter { combined(setOf(it)) != null }
+            .map { k -> PatchOption(k, k in target.patches, k in target.patches || combined(target.patches + k) != null) }
+        /** The package of an unfinished install has its patches in it already. */
+        val resumes get() = target.patches.isNotEmpty() && available.isEmpty()
+        override val action get() = when {
+            resumes -> "Finish the install"
+            stock != null -> "Install both steps"
+            chosen.isNotEmpty() -> "Install with ${chosen.joinToString(" and ") { it.kind.title.lowercase() }}"
+            else -> "Install on my FM-1"
+        }
+        override val problems get() = checks + if (chosen.isEmpty()) emptyList() else
+            listOf(Problem(Severity.WARN, "patched", (listOf(PATCHED) + chosen.flatMap { it.cautions }).joinToString(" ")))
+        internal fun toggled(kind: PatchKind): Confirm {
+            val kinds = if (kind in target.patches) target.patches - kind else target.patches + kind
+            return if (combined(kinds) == null) this else copy(target = target.copy(patches = kinds))
+        }
+    }
     data class Running(override val target: Target, val phase: Phase, val text: String, val frac: Float?, val hop: Int, val hops: Int) : Flow {
         /** One bar for the whole install: sending counts for a third of each write. */
         val all: Float get() = (hop - 1 + when (phase) {
@@ -81,7 +99,11 @@ interface InstallHost {
     /** Simulated units want to know what they will be asked to take. */
     fun expect(pkg: FirmwarePackage) {}
     fun installed(r: InstallRecord)
+    /** What this firmware had with it the last time, so that an update keeps it. */
+    fun patchesOf(entryId: String): Set<PatchKind> = emptySet()
 }
+
+private const val PATCHED = "Crate adds this itself: the firmware's maker did not make or check it. Every patched version is tested in an emulator, only a few on a real FM-1."
 
 /**
  * Puts firmware on the FM-1: check and ask, write, tell how it went. The same on every platform.
@@ -101,13 +123,13 @@ class Installer(private val scope: CoroutineScope, val transport: Transport, pri
     fun dismiss() { if (flow !is Flow.Running) { job?.cancel(); flow = null } }
 
     /** Check everything and ask. Nothing is written before [confirm]. */
-    fun prepare(t: Target, get: suspend ((Long, Long?) -> Unit) -> ByteArray) = prepare(t.copy(live = false), null, false, get)
+    fun prepare(t: Target, get: suspend ((Long, Long?) -> Unit) -> ByteArray) = prepare(t.copy(patches = emptySet(), fromViewer = false), null, false, get)
 
     /** The viewer calls this only after giving up its MIDI port. A prompt is never permission to write. */
     fun prepareScreen(offer: ScreenOffer, get: suspend ((Long, Long?) -> Unit) -> ByteArray) {
         if (flow != null) return
         val e = offer.entry
-        val t = Target(e.name, e.id, e.version, e.chip, true, live = true)
+        val t = Target(e.name, e.id, e.version, e.chip, true, setOf(PatchKind.LIVE_SCREEN), fromViewer = true)
         flow = Flow.Preparing(t, "No picture. Checking the live screen patch…", null)
         job = scope.launch {
             try {
@@ -129,17 +151,15 @@ class Installer(private val scope: CoroutineScope, val transport: Transport, pri
                 ensureActive()
                 flow = Flow.Preparing(t, "Looking for your FM-1", null)
                 val available = if (!resuming && t.listed && pkg.ownLoader)
-                    catalog()?.entries?.singleOrNull { it.id == t.entryId }?.screenPatch?.takeIf {
-                        it.original == pkg.sha256 && it.product == pkg.product && it.version == t.version
-                    } else null
-                val (p, portId, product) = port.withLock { probePort(transport, checkScreen = available != null) }
+                    catalog()?.entries?.singleOrNull { it.id == t.entryId && it.sha256 == pkg.sha256 && it.product == pkg.product && it.version == t.version }?.patches.orEmpty()
+                else emptyList()
+                val (p, portId, product) = port.withLock { probePort(transport, checkScreen = available.isNotEmpty()) }
                 val id = when (p) { is Probe.Running -> p.identity; is Probe.InUpdateMode -> Identity(p.identity ?: "ota-unknown"); else -> null }
                 val open = p is Probe.Running && p.open
-                val patch = available?.takeIf { product != null && portId != null }
-                if (source != null && (patch == null || source.release(catalog())?.screenPatch != patch || product != source.product ||
-                        id != source.identity || portId != source.port))
+                if (source != null && (source.release(catalog())?.screenPatch?.let { it in available } != true || product == null || product != source.product ||
+                        id != source.identity || portId == null || portId != source.port))
                     throw VerifyException("The FM-1 no longer reports the firmware you confirmed, or the release changed. Nothing was written.")
-                if (resuming && t.live && (p !is Probe.InUpdateMode || pkg.sha256 !in patchedReleases))
+                if (resuming && t.patches.isNotEmpty() && (p !is Probe.InUpdateMode || patchThatMade(pkg.sha256) == null))
                     throw VerifyException("The FM-1 is no longer waiting for this patch. Check My FM-1 again.")
                 val viaStock = p is Probe.Running && !p.identity.isStock && !Preflight.isStockProduct(pkg.product) && !open && !pkg.ownLoader
                 val jedec = when (newChip()) { true -> 0xB36014; false -> 0x856014; null -> null }
@@ -165,9 +185,10 @@ class Installer(private val scope: CoroutineScope, val transport: Transport, pri
                     stockPackage()
                 } else null
                 ensureActive()
-                val ready = Flow.Confirm(t, pkg, notes, stock, id, patch, portId, product)
+                val before = if (source == null && !resuming && t.entryId != null) host.patchesOf(t.entryId) else emptySet()
+                val ready = before.fold(Flow.Confirm(t, pkg, notes, stock, id, available, portId, product)) { f, k -> f.toggled(k) }
                 // A viewer has already confirmed this specific release. Never fall through to a normal install.
-                if (source == null || Preflight.blocked(notes)) flow = ready else installLive(ready)
+                if (source == null || Preflight.blocked(notes)) flow = ready else install(ready)
             } catch (e: CancellationException) { throw e
             } catch (e: Exception) { ensureActive(); flow = Flow.Error(e.message ?: "Something went wrong", t) }
         }
@@ -178,31 +199,31 @@ class Installer(private val scope: CoroutineScope, val transport: Transport, pri
     private suspend fun stockPackage() = FirmwarePackage.parse(host.stock()).also { if (it.sha256 != STOCK_SHA) throw VerifyException("That is not M-VAVE's official V15") }
     fun prepareStock() = prepare(Target("Official V15", Library.STOCK_ID, "15", "any", true)) { stockPackage().raw }
 
-    fun toggleLiveScreen() {
+    /** Flip one of the switches ([Flow.Confirm.options]). */
+    fun toggle(kind: PatchKind) {
         val f = flow as? Flow.Confirm ?: return
-        if (f.canToggleLive && !Preflight.blocked(f.problems)) flow = f.copy(target = f.target.copy(live = !f.target.live))
+        if (!Preflight.blocked(f.problems)) flow = f.toggled(kind)
     }
 
     fun confirm() {
         val f = flow as? Flow.Prompt ?: return
         if (Preflight.blocked(f.problems)) return
         if (f is Flow.ScreenPrompt) return prepare(f.target, f.source, false, f.fetch)
-        if (f !is Flow.Confirm) return
-        if (!f.target.live) return run(f.target, f.pkg, f.stock, f.current, f.portId)
-        installLive(f)
+        if (f is Flow.Confirm) install(f)
     }
 
-    private fun installLive(f: Flow.Confirm) {
+    private fun install(f: Flow.Confirm) {
         try {
-            val pkg = f.patch?.apply(f.pkg) ?: f.pkg
-            check(f.stock == null && f.current != null && f.portId != null && (f.patch != null || pkg.sha256 in patchedReleases))
-            val target = if (f.patch != null) f.target.copy(title = "${f.target.title} · Live screen") else f.target
-            run(target, pkg, null, f.current, f.portId, f.currentProduct)
+            val patches = f.chosen
+            check(patches.map { it.kind }.toSet() == f.target.patches || f.resumes && patchThatMade(f.pkg.sha256) != null)
+            check(!f.target.fromViewer || f.stock == null && f.current != null && f.portId != null)
+            val target = if (patches.isEmpty()) f.target else f.target.copy(title = (listOf(f.target.title) + patches.map { it.kind.title }).joinToString(" · "))
+            run(target, patches.fold(f.pkg) { p, x -> x.apply(p) }, f.stock, f.current, f.portId, f.currentProduct.takeIf { f.target.patches.isNotEmpty() })
         } catch (e: Exception) { flow = Flow.Error(e.message ?: "The patch could not be verified.", f.target) }
     }
     fun retry() {
         val f = flow as? Flow.Finished ?: return
-        if (f.target.live) { if (interrupted()?.sha256 == f.pkg.sha256) resume() else dismiss(); return }
+        if (f.target.fromViewer) { if (interrupted()?.sha256 == f.pkg.sha256) resume() else dismiss(); return }
         run(f.target, f.pkg, f.stock)
     }
 
@@ -210,10 +231,10 @@ class Installer(private val scope: CoroutineScope, val transport: Transport, pri
     fun interrupted(): JournalEntry? = journal.pending()
     fun resume() {
         val j = interrupted() ?: return
-        val patch = patchedReleases[j.sha256]
+        val patches = patchesIn(j.sha256); val patch = patches.lastOrNull()
         val e = catalog()?.entries?.firstOrNull { it.sha256 == (patch?.original ?: j.sha256) }
         prepare(Target(j.title, patch?.entryId ?: e?.id ?: if (j.sha256 == STOCK_SHA) Library.STOCK_ID else null,
-            patch?.version ?: e?.version, e?.chip ?: "any", e != null || j.sha256 == STOCK_SHA || patch != null, live = patch != null), null, true) {
+            patch?.version ?: e?.version, e?.chip ?: "any", e != null || j.sha256 == STOCK_SHA || patch != null, patches.map { it.kind }.toSet()), null, true) {
             host.kept(j.sha256)?.takeIf { sha256Hex(it) == j.sha256 } ?: throw VerifyException("The package of that install is no longer here. Choose the same firmware again, or the official V15")
         }
     }
@@ -254,11 +275,11 @@ class Installer(private val scope: CoroutineScope, val transport: Transport, pri
                 else {
                     journal.begin(pkg, t.title); host.expect(pkg)
                     UpdateSession(transport, pkg, t.chip, timing = timing, expected = expected, expectedPort = portId,
-                        expectedProduct = product, live = t.live, onEvent = on).run()
+                        expectedProduct = product, exact = t.patches.isNotEmpty(), onEvent = on).run()
                 }
                 // A refusal stalls staging. Never start a different write on a lost link or a protocol error.
                 val custom = expected != null && !expected.isStock && !expected.isLoader && !Preflight.isStockProduct(pkg.product)
-                if (!t.live && stock == null && custom && result is UpdateResult.Failed && result.stagingStalled) {
+                if (!t.fromViewer && stock == null && custom && result is UpdateResult.Failed && result.stagingStalled) {
                     log += result.message; text = "The FM-1 refused the direct way, so the official V15 goes first"; push()
                     result = byWayOf(stockPackage().also { first = it; hops = 2; host.keep(it) })
                 }

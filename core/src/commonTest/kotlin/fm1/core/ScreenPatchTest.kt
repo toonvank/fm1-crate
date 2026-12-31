@@ -131,10 +131,12 @@ class ScreenPatchTest {
         assertEquals("kmen", NoScreenData(source).offer(catalog, Probe.Running(short), old)?.entry?.id)
         assertNull(NoScreenData(source).offer(catalog, Probe.Running(short), record.copy(sha256 = "e".repeat(64))))
         assertFailsWith<VerifyException> { ScreenPatch.parse("$known x").apply(makePackage("FM-1_236900", ownLoader = true)) }
-        val live = Flow.Confirm(Target("KMEN", "kmen", kmen.version, "new", true, live = true), makePackage(kmen.product), emptyList(), null, short, p)
-        assertFalse("MIDI" in live.problems.first().message)
-        assertTrue("MIDI" in live.copy(patch = ScreenPatch.parse("$line m")).problems.first().message)
-        assertTrue("change pages" in live.copy(patch = ScreenPatch.parse("$line p")).problems.first().message)
+        val pkg = makePackage(kmen.product)
+        fun asked(letters: String) = Flow.Confirm(Target("KMEN", "kmen", kmen.version, "new", true, setOf(PatchKind.LIVE_SCREEN)), pkg, emptyList(), null, short,
+            listOf(ScreenPatch.parse("${line.replace("a".repeat(64), pkg.sha256)} $letters".trim()))).problems.single().message
+        assertFalse("MIDI" in asked("") || "change pages" in asked(""))
+        assertTrue("MIDI" in asked("m"))
+        assertTrue("change pages" in asked("p"))
     }
 
     @Test fun aNewerListAddsAndTakesBackButNeverForgets() {
@@ -199,7 +201,7 @@ class ScreenPatchTest {
         assertEquals(kmen.product, checked.product)
         assertEquals(1, dev.fullQueries)
         suspend fun refused(port: Int) {
-            val r = UpdateSession(dev, pkg, expected = short, expectedPort = port, expectedProduct = kmen.product, live = true).run()
+            val r = UpdateSession(dev, pkg, expected = short, expectedPort = port, expectedProduct = kmen.product, exact = true).run()
             assertEquals("changed", assertIs<UpdateResult.Refused>(r).problems.single().code)
             assertEquals(0, dev.upgradeCount)
         }
@@ -214,7 +216,7 @@ class ScreenPatchTest {
         val pkg = makePackage(kmen.product, ownLoader = true)
         for (reply in listOf(kmen.product, "FM-1_236901", null)) {
             val dev = MockFm1(backgroundScope, pkg).apply { fullIdentity = reply; newIdentity = short.text; start() }
-            val done = assertIs<UpdateResult.Success>(UpdateSession(dev, pkg, live = true).run())
+            val done = assertIs<UpdateResult.Success>(UpdateSession(dev, pkg, exact = true).run())
             assertEquals(reply == kmen.product, done.verified)
         }
     }

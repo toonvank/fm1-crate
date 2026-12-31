@@ -5,6 +5,7 @@ package com.toonvank.crate
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -16,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import fm1.core.*
@@ -30,9 +32,9 @@ fun InstallScreen(vm: CrateViewModel, f: Flow) {
     val e = vm.entry(f.target?.entryId)
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).wrapContentWidth().widthIn(max = 600.dp).fillMaxWidth().padding(24.dp), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
-            val compact = lying() || f is Flow.Prompt && f.patch != null
+            val compact = lying() || f is Flow.ScreenPrompt || f is Flow.Confirm && f.options.isNotEmpty()
             Cover(e, Modifier.size(if (compact) 88.dp else 180.dp).clip(RoundedCornerShape(if (compact) 24.dp else 44.dp)), f.target?.title ?: "FM-1")
-            Text(if (f is Flow.Prompt && f.target.live && f.patch != null) "Patch ${f.target.title} for live screen?" else f.target?.title ?: "FM-1",
+            Text((f as? Flow.Prompt)?.heading ?: f.target?.title ?: "FM-1",
                 style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center)
             when (f) {
                 is Flow.Preparing -> {
@@ -73,8 +75,17 @@ private fun Confirm(ins: Installer, f: Flow.Prompt) {
         Button(ins::dismiss, Modifier.fillMaxWidth().height(56.dp)) { Text("Close") }
         return
     }
+    if (f is Flow.Confirm && f.options.isNotEmpty()) Panel {
+        Text("Add to ${f.target.title}", style = MaterialTheme.typography.titleMedium)
+        for (o in f.options) Row(Modifier.fillMaxWidth().toggleable(o.on, enabled = o.free, role = Role.Switch) { ins.toggle(o.kind) }, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(o.kind.title, style = MaterialTheme.typography.titleMedium)
+                Text(if (o.free) o.kind.about else "Doesn't go together with what is switched on.", style = MaterialTheme.typography.bodySmall)
+            }
+            Switch(o.on, null, enabled = o.free)
+        }
+    }
     for (p in f.problems.sortedBy { it.severity }) Note(p)
-    if (f.canToggleLive) FilledTonalButton(ins::toggleLiveScreen) { Text(if (f.target.live) "Use original firmware" else "Add live screen") }
     Button(ins::confirm, Modifier.fillMaxWidth().height(64.dp)) { Text(f.action, style = MaterialTheme.typography.titleMedium) }
     TextButton(ins::dismiss) { Text("Not now") }
 }
@@ -118,7 +129,7 @@ private fun Failed(ins: Installer, f: Flow.Finished, r: UpdateResult.Failed) {
         Text(r.message)
         for (l in Recovery.forFailure(r)) Text("• $l", style = MaterialTheme.typography.bodyMedium)
     }
-    if (!f.target.live || r.resumable) Button(ins::retry, Modifier.fillMaxWidth().height(56.dp)) { Text(if (r.resumable) "Resume" else "Try again") }
+    if (!f.target.fromViewer || r.resumable) Button(ins::retry, Modifier.fillMaxWidth().height(56.dp)) { Text(if (r.resumable) "Resume" else "Try again") }
     Row { TextButton(ins::dismiss) { Text("Close") }; TextButton({ c.web("$HUB_URL/tools/rescue/") }) { Text("Rescue guide") } }
     for (l in f.log.takeLast(12)) Text(l, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
