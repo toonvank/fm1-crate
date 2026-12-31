@@ -9,13 +9,13 @@
 
 **[Open it in your browser](https://toonvank.github.io/fm1-crate/app/)**, or get it for Android, Windows, Mac or Linux.
 
-An app for finding, trying and installing community firmwares on the **M-VAVE FM-1**, for keeping track of the ones you like,
-for seeing the FM-1's little screen as large as your monitor, and for playing it from another keyboard.
+An app for finding, trying and installing community firmwares on the **M-VAVE FM-1**. Play them without an FM-1, by touch and with the app closed.
+Keep track of the ones you like, see the FM-1's little screen as large as your monitor, and play it from another keyboard.
 
 <p>
 <img src="docs/screenshots/discover.webp" width="24%" alt="Discover: trending and new firmwares with their pictures">
 <img src="docs/screenshots/detail.webp" width="24%" alt="A firmware's page with Install, Try it, Wishlist and Queue">
-<img src="docs/screenshots/preview.webp" width="24%" alt="A firmware running in the app, with its screen, knobs and keys">
+<img src="docs/screenshots/preview.webp" width="24%" alt="A firmware running in the app: a finger on its screen turns knob K3">
 <img src="docs/screenshots/queue.webp" width="24%" alt="The queue of firmwares to try next">
 </p>
 <p>
@@ -24,6 +24,29 @@ for seeing the FM-1's little screen as large as your monitor, and for playing it
 <img src="docs/screenshots/collection.webp" width="24%" alt="The wishlist">
 <img src="docs/screenshots/unit.webp" width="24%" alt="My FM-1 on Android, with the tape deck that records it">
 </p>
+
+## Play a firmware without an FM-1
+
+<img src="docs/screenshots/touch.webp" width="100%" alt="Three firmwares with a finger on their screen. A label shows that it turns knob K1: a dial, a value and a fader">
+
+*[OCTO](https://github.com/Chamete/octo-fm1) by Chamete, MPL-2.0. [KMEN](https://github.com/oliverstej-ux/kmen-fm1) by spiralshawty, MPL-2.0.
+[Gridbeat](https://github.com/vespassassina/gridbeat) by vespassassina, MIT.*
+
+<img src="docs/screenshots/playing.webp" width="24%" align="right" alt="Discover on Android while OCTO plays on, with Pause and Stop in a bar at the bottom">
+
+Press **Try it** on any firmware. The real firmware runs on your phone or computer, with its screen, sound, knobs and keys.
+
+- **Touch its screen.** The FM-1 has no touch screen, but here it works: drag a dial or a fader, tap a step, a pad or a row of a menu. A label shows which knob
+  or key you are using. A swipe on an empty part turns SELECT (up and down) or PRESET (left and right).
+- **For every firmware,** not a list of supported ones. While you play, Crate tries all 7 knobs and 41 keys on a hidden copy of the firmware and looks at what
+  changes on its screen. So it also works with firmwares that come out tomorrow. The knobs and keys below the screen stay, for what a screen does not show.
+- **Close the app and it plays on.** On Android a sequence keeps playing with the screen off, in other apps and after you swipe Crate away. Pause or stop it from the
+  notification. It ends by itself after 10 minutes of silence. In a browser it goes on in another tab; closing the tab or the desktop window ends it.
+- **Fewer stutters.** Crate changes the speed of the emulated chip while it plays: up when the firmware needs more, down when your phone does not keep up.
+  The heaviest firmwares can still be too much for a phone. The line under the name says so.
+  This was tested with simulated slow devices and an Android emulator, not yet on a real phone: [tell us](https://github.com/toonvank/fm1-crate/issues) which firmware still stutters on yours.
+
+What touch cannot do: a value that is nowhere on the screen has nothing to drag, and on a page that never stops moving it takes a moment longer.
 
 ## Your FM-1 on a big monitor
 
@@ -104,6 +127,8 @@ For F-Droid, Crate has [its own repository](https://toonvank.github.io/fm1-crate
 |---|---|---|---|
 | Discover, filters, Dig, wishlist, queue, ratings, notes | yes | yes | yes |
 | Try a firmware | yes | yes, also with the computer's keys | yes, also with the computer's keys |
+| Play it by touching its screen | yes | yes, with the mouse too | yes, with the mouse too |
+| It plays on when you leave | yes, also with the app closed | while the window is open | in another tab |
 | Record your FM-1 over USB, as WAV | yes | yes | yes |
 | See your FM-1's screen live | with firmware that sends it | with firmware that sends it, also filling the monitor | with firmware that sends it, also filling the monitor |
 | Play your FM-1 from another MIDI keyboard | yes, also in the background | yes | in Chrome, Edge or Firefox on a computer |
@@ -115,7 +140,7 @@ For F-Droid, Crate has [its own repository](https://toonvank.github.io/fm1-crate
 ## What it does
 
 - **Pictures everywhere.** Every firmware in the list has its card.
-- **Try it before you install it.** *Try it* runs the real firmware on your phone, with its screen, sound, knobs and keys. No FM-1 needed.
+- **Try it before you install it.** *Try it* [runs the real firmware](#play-a-firmware-without-an-fm-1), with its screen, sound, knobs and keys. Touch its screen, and close the app while it plays.
 - **See your FM-1's screen live**, as large as you like, with [the firmwares that send it](#your-fm-1-on-a-big-monitor).
 - **Record your FM-1.** The tape deck on *My FM-1* takes the sound the synth sends over USB, in stereo. On Android you then cut it in the studio.
 - **Find something new.** Trending, recently updated, new on the hub, hot this week, hidden gems, busy makers. Filter by kind, live screen, editor, video,

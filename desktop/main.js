@@ -106,13 +106,19 @@ async function smoke() {
     try {
       const got = await win.webContents.executeJavaScript(`(async () => {
         for (let i = 0; i < 50 && !document.querySelector('main h1, .searchbar'); i++) await new Promise((r) => setTimeout(r, 200));
-        const wasm = await WebAssembly.compile(await (await fetch('emu/fm1_web.wasm')).arrayBuffer());
-        return { page: !!document.querySelector('.searchbar'), version: crateDesktop.version, sync: (await crateDesktop.syncPath()) === null,
+        const bytes = await (await fetch('emu/fm1_web.wasm')).arrayBuffer(), wasm = await WebAssembly.compile(bytes);
+        // The search behind touch, in its worker: without a firmware it starts, and says that this is none.
+        const touch = await new Promise((done) => {
+          const w = new Worker('emu/finger.js', { type: 'module' });
+          w.onmessage = (e) => done(e.data.message); w.onerror = (e) => done('worker: ' + e.message); setTimeout(() => done('no answer'), 20000);
+          w.postMessage({ type: 'boot', wasm: bytes, package: new ArrayBuffer(64), mhz: 120 });
+        });
+        return { page: !!document.querySelector('.searchbar'), version: crateDesktop.version, touch, sync: (await crateDesktop.syncPath()) === null,
           emulator: WebAssembly.Module.exports(wasm).some((x) => x.name === 'fm1_boot_fwsc'), midi: !!(await navigator.requestMIDIAccess({ sysex: true }).catch(() => null)) };
       })()`);
       console.log('smoke test', JSON.stringify(got));
       // A build machine may have no MIDI at all; that is said, but is not a fault of the program.
-      app.exit(got.page && got.version === app.getVersion() && got.sync && got.emulator ? 0 : 1);
+      app.exit(got.page && got.version === app.getVersion() && got.sync && got.emulator && /not a firmware/.test(got.touch) ? 0 : 1);
     } catch (e) { console.error(e); app.exit(1); }
   });
 }

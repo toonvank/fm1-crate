@@ -1,0 +1,1 @@
+New: play any firmware by touching its screen. Drag a dial or a fader, tap a step or a row. New: close the app and it plays on, with Pause and Stop in the notification. Fewer stutters: the emulated chip now speeds up when a firmware needs it, and slows down when your phone cannot keep up.

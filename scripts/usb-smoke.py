@@ -507,7 +507,11 @@ def main(args):
                 with page.expect_file_chooser() as pick:
                     page.get_by_text("Try a .fwsc file", exact=True).click()
                 pick.value.set_files(args.preview)
-                page.get_by_text("of one core", exact=False).wait_for(timeout=30000)
+                try:
+                    page.get_by_text("of one core", exact=False).wait_for(timeout=30000)
+                except Exception:
+                    print("The preview does not run. The page says:", page.locator("main, body").first.inner_text()[:600], flush=True)
+                    raise
                 page.wait_for_function("""() => {
                     const c = document.querySelector('.screen canvas');
                     return c && c.getContext('2d').getImageData(0,0,240,240).data.some((x,i) => i % 4 !== 3 && x > 40);

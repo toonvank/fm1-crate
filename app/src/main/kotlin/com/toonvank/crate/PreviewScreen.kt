@@ -25,19 +25,27 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.changedToDown
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import fm1.core.Fingers
+import fm1.core.Hands
+import fm1.core.Panel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.cos
@@ -45,24 +53,34 @@ import kotlin.math.sin
 
 /** The firmware itself, running on the phone: its screen, its sound, its keys. */
 @Composable
-fun PreviewScreen(vm: CrateViewModel, s: Screen.Preview) {
-    var emu by remember { mutableStateOf<EmuSession?>(null) }
+fun PreviewScreen(vm: CrateViewModel, stage: Stage, s: Screen.Preview) {
+    val emu = stage.now?.takeIf { it.screen == s }?.emu
     var error by remember { mutableStateOf<String?>(null) }
     var run by remember { mutableIntStateOf(0) }
+    var starting by remember { mutableStateOf(true) }
+    val hand = remember(emu) { emu?.let(::Hand) }
+    var taught by remember { mutableStateOf(vm.touched) }
     val e = vm.entry(s.id)
     LaunchedEffect(run, vm.fullSpeed) {
-        error = null
-        val bytes = withContext(Dispatchers.IO) { runCatching { vm.packages.fileFor(s.sha).readBytes() }.getOrNull() }
-        if (bytes == null) { error = "The firmware is no longer on this phone"; return@LaunchedEffect }
-        // Booting unpacks a megabyte of flash: not on the UI thread. Never cancelled halfway, so a session is always closed.
-        val made = withContext(NonCancellable + Dispatchers.Default) { runCatching { EmuSession(bytes, vm.newChip == true, if (vm.fullSpeed) 240 else 120) } }
-        val x = made.getOrElse { error = it.message ?: "This firmware does not run here"; return@LaunchedEffect }
-        try {
-            if (isActive) emu = x
-            while (true) { delay(500); x.failed?.let { error = it } }
-        } finally { emu = null; x.close() }
+        error = null; starting = true
+        // Still playing from before: go on where it is.
+        if (run > 0 || stage.now?.let { it.screen == s && it.full == vm.fullSpeed } != true) {
+            stage.end()
+            val bytes = withContext(Dispatchers.IO) { runCatching { vm.packages.fileFor(s.sha).readBytes() }.getOrNull() }
+            if (bytes == null) { error = "The firmware is no longer on this phone"; return@LaunchedEffect }
+            // Booting unpacks a megabyte of flash: not on the UI thread. Never cancelled halfway, so a session is always closed.
+            val made = withContext(NonCancellable + Dispatchers.Default) { runCatching { EmuSession(vm.getApplication(), bytes, vm.newChip == true, vm.clock(s.sha)) { vm.clocked(s.sha, it) } } }
+            val x = made.getOrElse { error = it.message ?: "This firmware does not run here"; return@LaunchedEffect }
+            if (!isActive) { x.close(); return@LaunchedEffect }
+            stage.start(Stage.Playing(s, vm.fullSpeed, x))
+        } else if (stage.paused) stage.hold(false)
+        starting = false
+        while (true) { delay(500); stage.now?.emu?.failed?.let { error = it } }
     }
-    LifecycleResumeEffect(emu) { emu?.paused = false; onPauseOrDispose { emu?.paused = true } }
+    DisposableEffect(Unit) { onDispose { stage.leave() } }
+    LifecycleResumeEffect(emu) { emu?.watched = true; onPauseOrDispose { emu?.watched = false } }
+    // Stopped from the notification: a fresh start when you are back.
+    LifecycleResumeEffect(Unit) { if (!starting && error == null && stage.now == null) run++; onPauseOrDispose {} }
     val head = @Composable {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(vm::back) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
@@ -74,8 +92,7 @@ fun PreviewScreen(vm: CrateViewModel, s: Screen.Preview) {
     }
     val screen = @Composable { size: Modifier ->
         Box(size.clip(RoundedCornerShape(16.dp)).background(Color.Black), Alignment.Center) {
-            val x = emu
-            if (x != null) Lcd(x) else if (error == null) LoadingIndicator()
+            if (hand != null) Lcd(hand) { taught = true; vm.touched = true } else if (error == null) LoadingIndicator()
             error?.let {
                 Column(Modifier.background(Color.Black.copy(alpha = .8f)).padding(20.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
                     Text("The preview stopped", color = Color.White, style = MaterialTheme.typography.titleMedium)
@@ -86,11 +103,11 @@ fun PreviewScreen(vm: CrateViewModel, s: Screen.Preview) {
         }
     }
     val hands = @Composable { keys: Modifier ->
-        emu?.let { x ->
+        hand?.let { x ->
             var leds by remember(x) { mutableStateOf(FloatArray(41)) }
-            LaunchedEffect(x) { while (true) { val b = FloatArray(41); x.leds(b); if (!b.contentEquals(leds)) leds = b; delay(50) } }
-            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { for ((n, id) in KNOBS) Knob(x, n, id) }
-            for (row in BUTTONS) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) { for ((n, id) in row) Pad(x, n, id, leds[id], Modifier.weight(1f)) }
+            LaunchedEffect(x) { while (true) { val b = FloatArray(41); x.emu.leds(b); if (!b.contentEquals(leds)) leds = b; delay(50) } }
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { for ((n, id) in Panel.KNOBS) Knob(x, n, id) }
+            for (row in Panel.BUTTONS) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) { for ((n, id) in row) Pad(x, n, id, leds[id], Modifier.weight(1f)) }
             Keys(x, leds, keys)
         }
     }
@@ -100,16 +117,19 @@ fun PreviewScreen(vm: CrateViewModel, s: Screen.Preview) {
     } else Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
         head()
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) { screen(Modifier.size(minOf(maxWidth, maxHeight))) }
+        if (!taught && emu != null) Text("Touch the screen: drag a value, tap a step or a row", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         hands(Modifier.height(132.dp))
         Spacer(Modifier.height(4.dp))
     }
 }
 
-private val KNOBS = listOf("SELECT" to 0, "PRESET" to 6, "ALGO" to 1, "K1" to 2, "K2" to 3, "K3" to 4, "K4" to 5)
-private val BUTTONS = listOf(
-    listOf("OCT−" to 0, "FX" to 2, "SCL" to 3, "ENV" to 4, "LFO" to 5, "EDIT" to 6, "GLO" to 7),
-    listOf("OCT+" to 1, "HOME" to 8, "SAVE" to 9, "ARP" to 10, "SEQ" to 11, "PLAY" to 12, "REC" to 13),
-)
+/** What is being turned and pressed, on the panel or on the screen: both show it. */
+private class Hand(val emu: EmuSession) {
+    val turned = mutableStateMapOf<Int, Int>()
+    val held = mutableStateMapOf<Int, Boolean>()
+    fun turn(knob: Int, clicks: Int) { turned[knob] = (turned[knob] ?: 0) + clicks; emu.turn(knob, clicks) }
+    fun key(id: Int, down: Boolean) { if (down) held[id] = true else held.remove(id); emu.key(id, down) }
+}
 
 @Composable
 private fun Load(x: EmuSession?) {
@@ -122,28 +142,70 @@ private fun Load(x: EmuSession?) {
     )
 }
 
-/** Copies the picture only when the firmware has drawn something, and redraws only this. */
+/** The picture, copied only when the firmware has drawn something. Fingers on it work the knobs and keys that belong to what they touch. */
 @Composable
-private fun Lcd(x: EmuSession) {
+private fun Lcd(x: Hand, used: () -> Unit) {
     val bmp = remember(x) { Bitmap.createBitmap(240, 240, Bitmap.Config.ARGB_8888) }
     val img = remember(bmp) { bmp.asImageBitmap() }
     var frame by remember(x) { mutableIntStateOf(0) }
     LaunchedEffect(x) {
         val px = IntArray(240 * 240)
         while (true) {
-            val f = withFrameNanos { x.screen(px, frame) }
+            val f = withFrameNanos { x.emu.screen(px, frame) }
             if (f != frame) { bmp.setPixels(px, 0, 240, 0, 0, 240, 240); frame = f }
             delay(20)
         }
     }
-    Canvas(Modifier.fillMaxSize().semantics { contentDescription = "The firmware's screen" }) {
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    var marks by remember(x) { mutableStateOf(emptyList<Fingers.Mark>()) }
+    val fingers = remember(x) {
+        object : Hands {
+            val all = Fingers(this)
+            override fun key(id: Int, down: Boolean) { x.key(id, down); if (down) { haptic.performHapticFeedback(HapticFeedbackType.VirtualKey); used() } }
+            override fun turn(knob: Int, clicks: Int) { x.turn(knob, clicks); haptic.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick); used() }
+            override fun ask(finger: Long, x: Float, y: Float) { scope.launch { emu.spot(x, y) { all.known(finger, it); marks = all.marks } } }
+            override fun seek(x: Float, y: Float) { emu.seek(x, y); used() }
+            override fun tap(id: Int) { scope.launch { try { key(id, true); delay(70) } finally { key(id, false) } } }
+            val emu = x.emu
+        }.all
+    }
+    DisposableEffect(x) { onDispose { fingers.clear() } }
+    val measure = rememberTextMeasurer()
+    val c = MaterialTheme.colorScheme
+    val style = MaterialTheme.typography.labelLarge
+    Canvas(Modifier.fillMaxSize().semantics { contentDescription = "The firmware's screen. Drag a value, tap a step or a row." }.pointerInput(x) {
+        try {
+            awaitPointerEventScope {
+                while (true) {
+                    for (p in awaitPointerEvent().changes) {
+                        val id = p.id.value; val at = p.position * (240f / size.width)
+                        if (p.changedToDown()) { fingers.down(id, at.x, at.y); scope.launch { delay(Fingers.HOLD); fingers.held(id); marks = fingers.marks } }
+                        else if (p.changedToUp()) fingers.up(id)
+                        else if (p.pressed) fingers.move(id, at.x, at.y)
+                        p.consume()
+                    }
+                    marks = fingers.marks
+                }
+            }
+        } finally { fingers.clear(); marks = emptyList() }
+    }) {
         if (frame >= 0) drawImage(img, IntOffset.Zero, IntSize(240, 240), dstSize = IntSize(size.width.toInt(), size.height.toInt()), filterQuality = FilterQuality.None)
+        val one = size.width / 240
+        for (m in marks) {
+            // above the finger, where it can be read
+            val t = measure.measure(m.text, style)
+            val w = t.size.width + 24.dp.toPx(); val h = t.size.height + 10.dp.toPx()
+            val at = Offset((m.x * one - w / 2).coerceIn(4f, size.width - w - 4f), (m.y * one - h - 44.dp.toPx()).let { if (it < 4f) m.y * one + 44.dp.toPx() else it })
+            drawRoundRect(c.primary, at, Size(w, h), CornerRadius(h / 2))
+            drawText(t, c.onPrimary, at + Offset(12.dp.toPx(), 5.dp.toPx()))
+        }
     }
 }
 
 @Composable
-private fun Knob(x: EmuSession, name: String, id: Int) {
-    var turned by remember { mutableIntStateOf(0) }
+private fun Knob(x: Hand, name: String, id: Int) {
+    val turned = x.turned[id] ?: 0
     val haptic = LocalHapticFeedback.current
     val c = MaterialTheme.colorScheme
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -154,7 +216,7 @@ private fun Knob(x: EmuSession, name: String, id: Int) {
                 change.consume()
                 rest += if (abs(d.x) > abs(d.y)) d.x else -d.y
                 val n = (rest / step).toInt()
-                if (n != 0) { rest -= n * step; turned += n; x.turn(id, n); haptic.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick) }
+                if (n != 0) { rest -= n * step; x.turn(id, n); haptic.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick) }
             }
         }) {
             drawCircle(c.surfaceContainerHighest)
@@ -169,34 +231,32 @@ private fun Knob(x: EmuSession, name: String, id: Int) {
 }
 
 @Composable
-private fun Pad(x: EmuSession, name: String, id: Int, led: Float, modifier: Modifier) {
-    var down by remember { mutableStateOf(false) }
+private fun Pad(x: Hand, name: String, id: Int, led: Float, modifier: Modifier) {
+    val down = x.held[id] == true
     val c = MaterialTheme.colorScheme
     val color = if (down) c.primary else lerp(c.surfaceContainerHigh, c.primaryContainer, led.coerceIn(0f, 1f))
     Box(
         modifier.height(40.dp).clip(RoundedCornerShape(if (down) 8.dp else 14.dp)).background(color).semantics { contentDescription = name }.pointerInput(x) {
             awaitEachGesture {
                 awaitFirstDown().consume()
-                down = true; x.key(id, true)
-                try { waitForUpOrCancellation() } finally { down = false; x.key(id, false) }
+                x.key(id, true)
+                try { waitForUpOrCancellation() } finally { x.key(id, false) }
             }
         },
         Alignment.Center,
     ) { Text(name, style = MaterialTheme.typography.labelSmall, color = if (down) c.onPrimary else c.onSurface, maxLines = 1) }
 }
 
-private val WHITES = (0..26).filter { (it + 5) % 12 !in setOf(1, 3, 6, 8, 10) }
-
 private fun keyAt(p: Offset, w: Float, h: Float): Int? {
     if (p.y < 0 || p.y > h || p.x < 0) return null
-    val kw = w / WHITES.size
-    if (p.y < h * .6f) for (k in 0..26) if (k !in WHITES && abs(p.x - WHITES.count { it < k } * kw) < kw * .36f) return k
-    return WHITES.getOrNull((p.x / kw).toInt())
+    val kw = w / Panel.WHITES.size
+    if (p.y < h * .6f) for (k in 0..26) if (k !in Panel.WHITES && abs(p.x - Panel.WHITES.count { it < k } * kw) < kw * .36f) return k
+    return Panel.WHITES.getOrNull((p.x / kw).toInt())
 }
 
 /** 27 keys, F3 to G5. Several fingers at once, and a finger can slide along them. */
 @Composable
-private fun Keys(x: EmuSession, leds: FloatArray, modifier: Modifier) {
+private fun Keys(x: Hand, leds: FloatArray, modifier: Modifier) {
     var held by remember { mutableStateOf(emptySet<Int>()) }
     val c = MaterialTheme.colorScheme
     fun hold(now: Set<Int>) {
@@ -215,10 +275,10 @@ private fun Keys(x: EmuSession, leds: FloatArray, modifier: Modifier) {
             }
         } finally { hold(emptySet()) }
     }) {
-        val kw = size.width / WHITES.size
+        val kw = size.width / Panel.WHITES.size
         val r = CornerRadius(6.dp.toPx())
-        fun color(k: Int, base: Color) = if (k in held) c.primary else lerp(base, c.primary, leds[14 + k].coerceIn(0f, 1f) * .7f)
-        WHITES.forEachIndexed { i, k -> drawRoundRect(color(k, Color(0xFFECE9E2)), Offset(i * kw + 1.5f, 0f), Size(kw - 3f, size.height), r) }
-        for (k in 0..26) if (k !in WHITES) drawRoundRect(color(k, Color(0xFF26272B)), Offset(WHITES.count { it < k } * kw - kw * .33f, 0f), Size(kw * .66f, size.height * .6f), r)
+        fun color(k: Int, base: Color) = if (x.held[14 + k] == true) c.primary else lerp(base, c.primary, leds[14 + k].coerceIn(0f, 1f) * .7f)
+        Panel.WHITES.forEachIndexed { i, k -> drawRoundRect(color(k, Color(0xFFECE9E2)), Offset(i * kw + 1.5f, 0f), Size(kw - 3f, size.height), r) }
+        for (k in 0..26) if (k !in Panel.WHITES) drawRoundRect(color(k, Color(0xFF26272B)), Offset(Panel.WHITES.count { it < k } * kw - kw * .33f, 0f), Size(kw * .66f, size.height * .6f), r)
     }
 }

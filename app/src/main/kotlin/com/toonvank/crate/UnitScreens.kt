@@ -127,7 +127,7 @@ fun SettingsScreen(vm: CrateViewModel) {
         }
         Panel {
             Toggle("New versions", "A daily check for your favourites and what is on your FM-1", vm.alerts, vm::alerts)
-            if (Emulator.available) Toggle("Previews at full clock speed", "240 MHz like the real chip. Off runs at half that: easier on the battery", vm.fullSpeed, vm::speed)
+            if (Emulator.available) Toggle("Previews at full clock speed", "Starts at the real chip's 240 MHz. Off starts at half that, easier on the battery. Either way it adjusts itself when the sound would break up", vm.fullSpeed, vm::speed)
         }
         Panel {
             val mb = remember(vm.stored) { vm.storedBytes / 1_000_000f }

@@ -19,6 +19,7 @@ class CrateApp : Application(), SingletonImageLoader.Factory {
     val midi by lazy { MidiTransport(this) }
     /** Outlives the screens: what you play goes on while Crate is in the background. */
     val hub by lazy { MidiHub(this, midi, AppScope.scope) }
+    val stage by lazy { Stage(this) }
     override fun onCreate() { super.onCreate(); Notifications.channels(this); DailyWorker.schedule(this) }
     /** Pictures are kept on the phone, so the list looks the same without a network. */
     override fun newImageLoader(context: PlatformContext): ImageLoader = ImageLoader.Builder(context).crossfade(true)

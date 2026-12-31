@@ -18,6 +18,6 @@ fn main() {
         peak = peak.max(buf.iter().map(|v| (*v as i32).abs()).max().unwrap());
     }
     let el = t.elapsed().as_secs_f64();
-    println!("{:<34} {mhz} MHz  first4s {:.1}x  then {:.1}x realtime  sound {:.0}%  peak {peak}  late blocks {slow}  screens {}  err {:?}",
-        a[1].rsplit('/').next().unwrap(), secs as f64 / 3.0 / warm, secs as f64 * 2.0 / 3.0 / el, real as f64 * 100.0 / (n * 256) as f64, e.revision(), e.error());
+    println!("{:<34} {mhz} MHz  first4s {:.1}x  then {:.1}x realtime  sound {:.0}%  peak {peak}  late blocks {slow}  now at {} MHz  screens {}  err {:?}",
+        a[1].rsplit('/').next().unwrap(), secs as f64 / 3.0 / warm, secs as f64 * 2.0 / 3.0 / el, real as f64 * 100.0 / (n * 256) as f64, e.mhz.load(std::sync::atomic::Ordering::Relaxed), e.revision(), e.error());
 }

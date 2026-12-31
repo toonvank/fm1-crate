@@ -14,3 +14,4 @@ desktop/www/
 desktop/dist/
 web/src/jsMain/resources/emu/fm1_web.wasm
 web/src/jsMain/resources/emu/worklet.js
+web/src/jsMain/resources/emu/jit.js

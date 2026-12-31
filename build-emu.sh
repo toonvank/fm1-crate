@@ -2,6 +2,7 @@
 # Build the emulator library for Android into app/src/main/jniLibs. Needs rustup and the NDK.
 set -e
 cd "$(dirname "$0")/emu"
+../scripts/upstream.sh
 PATH="$HOME/.cargo/bin:$PATH"
 SDK="${ANDROID_HOME:-/opt/android-sdk}"
 NDK="${ANDROID_NDK_HOME:-$(ls -d "$SDK"/ndk/* | sort -V | tail -1)}"

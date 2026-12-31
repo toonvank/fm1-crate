@@ -40,7 +40,7 @@ fun Settings() {
         Panel {
             H3 { Text("On this computer") }
             P { Text("${c.stored.size} firmwares are kept here, ready without a connection.") }
-            Label(null, { classes("check") }) { CheckboxInput(c.fullSpeed) { onChange { c.speed(it.value) } }; Text("Previews at full clock speed (240 MHz, like the real chip). Off runs at half that.") }
+            Label(null, { classes("check") }) { CheckboxInput(c.fullSpeed) { onChange { c.speed(it.value) } }; Text("Previews start at full clock speed (240 MHz, like the real chip). Off starts at half that. Either way it adjusts itself when the sound would break up.") }
             Btn("Remove all but the queue") { c.clearPackages() }
         }
         Panel {

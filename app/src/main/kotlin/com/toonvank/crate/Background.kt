@@ -26,10 +26,11 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 
 object Notifications {
-    const val INSTALL = "install"; const val UPDATES = "updates"; const val MIDI = "midi"
+    const val INSTALL = "install"; const val UPDATES = "updates"; const val MIDI = "midi"; const val PLAY = "play"
     fun channels(c: Context) = c.getSystemService(NotificationManager::class.java).createNotificationChannels(listOf(
         NotificationChannel(INSTALL, "Installing firmware", NotificationManager.IMPORTANCE_LOW),
         NotificationChannel(MIDI, "Passing MIDI on", NotificationManager.IMPORTANCE_LOW),
+        NotificationChannel(PLAY, "Playing a firmware", NotificationManager.IMPORTANCE_LOW),
         NotificationChannel(UPDATES, "New versions", NotificationManager.IMPORTANCE_DEFAULT)))
     private fun open(c: Context) = PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
     fun build(c: Context, channel: String, title: String, text: String) = Notification.Builder(c, channel).setSmallIcon(R.drawable.ic_stat)

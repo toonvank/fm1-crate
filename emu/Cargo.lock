@@ -42,7 +42,6 @@ dependencies = [
 [[package]]
 name = "fm1-core"
 version = "0.6.1"
-source = "git+https://github.com/joakimeriksson/fm1-emu?rev=e8efd2af90113f96818f20a825807b8f816643ed#e8efd2af90113f96818f20a825807b8f816643ed"
 dependencies = [
  "fm1-isa",
 ]
@@ -50,12 +49,10 @@ dependencies = [
 [[package]]
 name = "fm1-isa"
 version = "0.6.1"
-source = "git+https://github.com/joakimeriksson/fm1-emu?rev=e8efd2af90113f96818f20a825807b8f816643ed#e8efd2af90113f96818f20a825807b8f816643ed"
 
 [[package]]
 name = "fm1-soc"
 version = "0.6.1"
-source = "git+https://github.com/joakimeriksson/fm1-emu?rev=e8efd2af90113f96818f20a825807b8f816643ed#e8efd2af90113f96818f20a825807b8f816643ed"
 dependencies = [
  "fm1-core",
 ]

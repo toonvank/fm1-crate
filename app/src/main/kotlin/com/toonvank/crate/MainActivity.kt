@@ -31,10 +31,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { CrateTheme { Root(vm) } }
+        setContent { CrateTheme { Root(vm, (application as CrateApp).stage) } }
         if (savedInstanceState == null) shared(intent)
     }
     override fun onStart() { super.onStart(); (application as CrateApp).hub.away(false) }
+    override fun onResume() { super.onResume(); (application as CrateApp).stage.away(false) }
+    // Here and not in onStop: Android lets a visible app start what plays on.
+    override fun onPause() { (application as CrateApp).stage.away(true); super.onPause() }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); shared(intent) }
     private fun shared(i: Intent?) { if (i?.action == Intent.ACTION_SEND) i.getStringExtra(Intent.EXTRA_TEXT)?.let { vm.receive(it.take(100_000)) } }
 }
@@ -57,7 +60,7 @@ private fun badge(vm: CrateViewModel, t: Tab): String? = when (t) {
 private fun TabIcon(vm: CrateViewModel, t: Tab) = BadgedBox({ badge(vm, t)?.let { Badge { Text(it) } } }) { Icon(t.icon, null) }
 
 @Composable
-fun Root(vm: CrateViewModel) {
+fun Root(vm: CrateViewModel, stage: Stage) {
     val snack = remember { SnackbarHostState() }
     val grid = rememberLazyGridState()
     LaunchedEffect(vm.message) { vm.message?.let { snack.showSnackbar(it); vm.message = null } }
@@ -88,6 +91,7 @@ fun Root(vm: CrateViewModel) {
                                     Tab.UNIT -> UnitScreen(vm)
                                 }
                             }
+                            PlayingBar(stage, vm::open)
                             if (!lying) ShortNavigationBar {
                                 for (t in Tab.entries) ShortNavigationBarItem(vm.tab == t, { vm.tab = t }, { TabIcon(vm, t) }, { Text(t.label) })
                             }
@@ -95,7 +99,7 @@ fun Root(vm: CrateViewModel) {
                     }
                 }
                 is Screen.Detail -> DetailScreen(vm, s.id)
-                is Screen.Preview -> PreviewScreen(vm, s)
+                is Screen.Preview -> PreviewScreen(vm, stage, s)
                 Screen.Dig -> DigScreen(vm)
                 Screen.Settings -> SettingsScreen(vm)
             }

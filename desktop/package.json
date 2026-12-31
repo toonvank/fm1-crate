@@ -1,7 +1,7 @@
 {
   "name": "fm1-crate",
   "productName": "FM-1 Crate",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Find, try, collect and install community firmwares for the M-VAVE FM-1",
   "homepage": "https://github.com/toonvank/fm1-crate",
   "author": "toonvank <toonvank@users.noreply.github.com>",

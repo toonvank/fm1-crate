@@ -1,12 +1,13 @@
-//! The JNI side: com.toonvank.crate.Emulator. A handle is a leaked `Arc<Emu>`; Kotlin frees it once,
-//! after its audio thread has ended.
+//! The JNI side: com.toonvank.crate.Emulator. A handle is a leaked box; Kotlin frees it once, after
+//! the threads that use it have ended.
 
-use crate::Emu;
+use crate::{Emu, Finger};
 use fm1_soc::Action;
 use jni::objects::{JByteArray, JClass, JFloatArray, JIntArray, JShortArray};
 use jni::sys::{jboolean, jint, jlong, jstring};
 use jni::JNIEnv;
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::Ordering;
 
 /// # Safety
 /// `h` is a live handle from `create`.
@@ -71,10 +72,67 @@ pub extern "system" fn Java_com_toonvank_crate_Emulator_volume(_: JNIEnv, _: JCl
     unsafe { emu(h) }.send(Action::Adc { ch: 4, value: v.clamp(0, 1023) as u16 });
 }
 
+/// `n`: how often the phone ran out of sound so far. Returns the clock the firmware runs at now, in MHz.
+#[no_mangle]
+pub extern "system" fn Java_com_toonvank_crate_Emulator_drops(_: JNIEnv, _: JClass, h: jlong, n: jint) -> jint {
+    let e = unsafe { emu(h) };
+    e.drops.store(n.max(0) as u32, Ordering::Relaxed);
+    e.mhz.load(Ordering::Relaxed) as jint
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_toonvank_crate_Emulator_error(env: JNIEnv, _: JClass, h: jlong) -> jstring {
     match unsafe { emu(h) }.error().and_then(|e| env.new_string(e).ok()) { Some(s) => s.into_raw(), None => std::ptr::null_mut() }
 }
+
+/// # Safety
+/// `f` is a live handle from `finger`.
+unsafe fn hand<'a>(f: jlong) -> &'a Finger { &*(f as *const Finger) }
+
+/// 0 when it could not start: then there is no touch, and nothing else is missing.
+#[no_mangle]
+pub extern "system" fn Java_com_toonvank_crate_Emulator_finger(env: JNIEnv, _: JClass, pkg: JByteArray, new_chip: jboolean, mhz: jint) -> jlong {
+    let Ok(bytes) = env.convert_byte_array(&pkg) else { return 0 };
+    // One core plays, one is for the screen; the rest can look.
+    let hands = std::thread::available_parallelism().map_or(1, |n| (n.get() / 2).clamp(1, 3));
+    match catch_unwind(AssertUnwindSafe(|| Finger::new(&bytes, new_chip != 0, mhz.clamp(48, 480) as u64, hands))) {
+        Ok(Ok(f)) => Box::into_raw(Box::new(f)) as jlong,
+        _ => 0,
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_toonvank_crate_Emulator_fingerEnd(_: JNIEnv, _: JClass, f: jlong) {
+    if f != 0 { drop(unsafe { Box::from_raw(f as *mut Finger) }); }
+}
+
+/// Takes a second or two; `fingerStop` ends it.
+#[no_mangle]
+pub extern "system" fn Java_com_toonvank_crate_Emulator_look(_: JNIEnv, _: JClass, f: jlong, h: jlong, soon: jboolean) {
+    let _ = catch_unwind(AssertUnwindSafe(|| unsafe { hand(f).look(emu(h), soon != 0) }));
+}
+
+/// Into `out`: the knob for across and its clicks for each pixel right and down, the same for along, the key, whether it is
+/// sure, how much of the picture around the spot is new, and what was tried: 0 not yet the knobs, 1 the knobs, 2 all. -1: no knob, no key.
+#[no_mangle]
+pub extern "system" fn Java_com_toonvank_crate_Emulator_spot(env: JNIEnv, _: JClass, f: jlong, h: jlong, x: f32, y: f32, out: JFloatArray) {
+    let (s, new, (knobs, all)) = unsafe { hand(f).spot(emu(h), x, y) };
+    let d = |d: Option<crate::touch::Drag>| d.map_or([-1.0, 0.0, 0.0], |d| [d.knob as f32, d.x, d.y]);
+    let (a, b) = (d(s.across), d(s.along));
+    let _ = env.set_float_array_region(&out, 0, &[a[0], a[1], a[2], b[0], b[1], b[2], s.key.map_or(-1.0, |k| k as f32), s.sure as u8 as f32, new, knobs as u8 as f32 + all as u8 as f32]);
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_toonvank_crate_Emulator_stale(_: JNIEnv, _: JClass, f: jlong, h: jlong) -> f32 { unsafe { hand(f).stale(emu(h)) } }
+
+/// The knob times 256 and its clicks plus 128, or 0.
+#[no_mangle]
+pub extern "system" fn Java_com_toonvank_crate_Emulator_seek(_: JNIEnv, _: JClass, f: jlong, x: f32, y: f32) -> jint {
+    catch_unwind(AssertUnwindSafe(|| unsafe { hand(f) }.seek(x, y))).ok().flatten().map_or(0, |(k, n)| k as jint * 256 + n + 128)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_toonvank_crate_Emulator_fingerStop(_: JNIEnv, _: JClass, f: jlong) { unsafe { hand(f) }.stop.store(true, std::sync::atomic::Ordering::Relaxed); }
 
 extern "C" { fn sched_setaffinity(pid: i32, size: usize, mask: *const u64) -> i32; }
 

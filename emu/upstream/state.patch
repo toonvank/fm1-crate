@@ -1,0 +1,980 @@
+diff --git a/crates/fm1-core/src/lib.rs b/crates/fm1-core/src/lib.rs
+index d8c29f7..5d8fac9 100644
+--- a/crates/fm1-core/src/lib.rs
++++ b/crates/fm1-core/src/lib.rs
+@@ -15,6 +15,9 @@
+ 
+ use fm1_isa::{DecodeError, Instruction};
+ 
++mod state;
++pub use state::State;
++
+ /// The memory bus. Implemented by the SoC (or by plain RAM in unit tests).
+ ///
+ /// Width-specific accessors keep MMIO side effects honest: a byte read must
+@@ -417,6 +420,26 @@ impl PlainState {
+ /// RAM line and an XIP line never share a slot: with one map for both, Ravel's spin loop in RAM
+ /// and the XIP code at the same slot evicted each other 54K times in 8 s, and in the wasm JIT
+ /// each line decoded anew was a block made anew and a region compiled anew, without end.
++/// What the core has in it; its caches, compiled code, settings and counters stay the other machine's.
++impl State for Cpu {
++    fn put(&self, o: &mut Vec<u8>) {
++        let Self { pc, regs, sp, ssp, usp, user, user_irq, rets, insn_count, rep_start, rep_end, rep_reg, rep_count, pred_skips, flags,
++            sreg_store, pair_pending, ie, irq_levels, nest_ok, hold_irq, .. } = self;
++        (*pc, *regs, *sp).put(o); (*ssp, *usp, *user, *user_irq).put(o); (*rets, *insn_count).put(o);
++        (*rep_start, *rep_end, *rep_count).put(o); rep_reg.put(o); pred_skips.put(o); flags.put(o); sreg_store.put(o);
++        pair_pending.put(o); ie.put(o); irq_levels.put(o); (*nest_ok, *hold_irq).put(o);
++    }
++    fn get(&mut self, i: &mut &[u8]) -> Option<()> {
++        let Self { pc, regs, sp, ssp, usp, user, user_irq, rets, insn_count, rep_start, rep_end, rep_reg, rep_count, pred_skips, flags,
++            sreg_store, pair_pending, ie, irq_levels, nest_ok, hold_irq, .. } = self;
++        pc.get(i)?; regs.get(i)?; sp.get(i)?; ssp.get(i)?; usp.get(i)?; user.get(i)?; user_irq.get(i)?; rets.get(i)?; insn_count.get(i)?;
++        rep_start.get(i)?; rep_end.get(i)?; rep_count.get(i)?; rep_reg.get(i)?; pred_skips.get(i)?; flags.get(i)?; sreg_store.get(i)?;
++        pair_pending.get(i)?; ie.get(i)?; irq_levels.get(i)?; nest_ok.get(i)?; hold_irq.get(i)?;
++        self.stuck_on = None;
++        Some(())
++    }
++}
++
+ const ICACHE_BITS: u32 = 18;
+ const ICACHE_RAM_BITS: u32 = 16;
+ const ICACHE_LINES: usize = (1 << ICACHE_BITS) + (1 << ICACHE_RAM_BITS);
+diff --git a/crates/fm1-core/src/state.rs b/crates/fm1-core/src/state.rs
+new file mode 100644
+index 0000000..36cd3c8
+--- /dev/null
++++ b/crates/fm1-core/src/state.rs
+@@ -0,0 +1,120 @@
++//! A machine's state as bytes, to go on from it in another machine booted from the same package.
++//! What only makes it fast (decoded and compiled code) stays out: the other machine keeps its own.
++
++use std::collections::{HashMap, VecDeque};
++use std::hash::{BuildHasher, Hash};
++
++pub trait State {
++    fn put(&self, o: &mut Vec<u8>);
++    /// None when the bytes are not this state's.
++    fn get(&mut self, i: &mut &[u8]) -> Option<()>;
++    fn put_all(s: &[Self], o: &mut Vec<u8>) where Self: Sized {
++        s.iter().for_each(|x| x.put(o));
++    }
++    fn get_all(s: &mut [Self], i: &mut &[u8]) -> Option<()> where Self: Sized {
++        s.iter_mut().try_for_each(|x| x.get(i))
++    }
++}
++
++fn take<'a>(i: &mut &'a [u8], n: usize) -> Option<&'a [u8]> {
++    if i.len() < n { return None; }
++    let (a, b) = i.split_at(n);
++    *i = b;
++    Some(a)
++}
++
++macro_rules! numbers { ($($t:ty)*) => { $(impl State for $t {
++    fn put(&self, o: &mut Vec<u8>) { o.extend_from_slice(&self.to_le_bytes()); }
++    fn get(&mut self, i: &mut &[u8]) -> Option<()> {
++        *self = <$t>::from_le_bytes(take(i, size_of::<$t>())?.try_into().ok()?);
++        Some(())
++    }
++    fn put_all(s: &[Self], o: &mut Vec<u8>) {
++        let at = o.len();
++        o.resize(at + size_of_val(s), 0);
++        for (b, x) in o[at..].chunks_exact_mut(size_of::<$t>()).zip(s) { b.copy_from_slice(&x.to_le_bytes()); }
++    }
++    fn get_all(s: &mut [Self], i: &mut &[u8]) -> Option<()> {
++        let b = take(i, size_of_val(s))?;
++        for (x, b) in s.iter_mut().zip(b.chunks_exact(size_of::<$t>())) { *x = <$t>::from_le_bytes(b.try_into().ok()?); }
++        Some(())
++    }
++})* } }
++numbers!(u8 u16 u32 u64 i8 i16 i32 i64 f32 f64);
++
++impl State for usize {
++    fn put(&self, o: &mut Vec<u8>) { (*self as u64).put(o) }
++    fn get(&mut self, i: &mut &[u8]) -> Option<()> { let mut v = 0u64; v.get(i)?; *self = v as usize; Some(()) }
++}
++impl State for bool {
++    fn put(&self, o: &mut Vec<u8>) { o.push(*self as u8) }
++    fn get(&mut self, i: &mut &[u8]) -> Option<()> { *self = take(i, 1)?[0] != 0; Some(()) }
++}
++impl<T: State, const N: usize> State for [T; N] {
++    fn put(&self, o: &mut Vec<u8>) { T::put_all(self, o) }
++    fn get(&mut self, i: &mut &[u8]) -> Option<()> { T::get_all(self, i) }
++}
++impl<T: State + Default + Clone> State for Vec<T> {
++    fn put(&self, o: &mut Vec<u8>) { self.len().put(o); T::put_all(self, o) }
++    fn get(&mut self, i: &mut &[u8]) -> Option<()> {
++        let mut n = 0usize;
++        n.get(i)?;
++        if n > i.len() { return None; }
++        self.resize(n, T::default());
++        T::get_all(self, i)
++    }
++}
++impl<T: State + Default> State for VecDeque<T> {
++    fn put(&self, o: &mut Vec<u8>) { self.len().put(o); self.iter().for_each(|x| x.put(o)) }
++    fn get(&mut self, i: &mut &[u8]) -> Option<()> {
++        let mut n = 0usize;
++        n.get(i)?;
++        self.clear();
++        for _ in 0..n { let mut x = T::default(); x.get(i)?; self.push_back(x); }
++        Some(())
++    }
++}
++impl<T: State + Default> State for Option<T> {
++    fn put(&self, o: &mut Vec<u8>) { self.is_some().put(o); if let Some(x) = self { x.put(o) } }
++    fn get(&mut self, i: &mut &[u8]) -> Option<()> {
++        let mut some = false;
++        some.get(i)?;
++        *self = if some { let mut x = T::default(); x.get(i)?; Some(x) } else { None };
++        Some(())
++    }
++}
++impl<T: State + ?Sized> State for Box<T> {
++    fn put(&self, o: &mut Vec<u8>) { (**self).put(o) }
++    fn get(&mut self, i: &mut &[u8]) -> Option<()> { (**self).get(i) }
++}
++impl<K: State + Default + Eq + Hash, V: State + Default, S: BuildHasher> State for HashMap<K, V, S> {
++    fn put(&self, o: &mut Vec<u8>) { self.len().put(o); self.iter().for_each(|(k, v)| { k.put(o); v.put(o) }) }
++    fn get(&mut self, i: &mut &[u8]) -> Option<()> {
++        let mut n = 0usize;
++        n.get(i)?;
++        self.clear();
++        for _ in 0..n { let (mut k, mut v) = (K::default(), V::default()); k.get(i)?; v.get(i)?; self.insert(k, v); }
++        Some(())
++    }
++}
++macro_rules! tuples { ($(($($t:ident $n:tt)*))*) => { $(impl<$($t: State),*> State for ($($t,)*) {
++    fn put(&self, o: &mut Vec<u8>) { $(self.$n.put(o);)* }
++    fn get(&mut self, i: &mut &[u8]) -> Option<()> { $(self.$n.get(i)?;)* Some(()) }
++})* } }
++tuples!((A 0 B 1) (A 0 B 1 C 2) (A 0 B 1 C 2 D 3));
++
++/// A struct's state, field by field. Every field is named, in one list or the other: a new one does not compile until it is.
++#[macro_export]
++macro_rules! state { ($t:ty { $($f:ident)* } not { $($s:ident)* }) => {
++    impl $crate::State for $t {
++        fn put(&self, o: &mut Vec<u8>) {
++            let Self { $($f,)* $($s: _,)* } = self;
++            $($crate::State::put($f, o);)*
++        }
++        fn get(&mut self, i: &mut &[u8]) -> Option<()> {
++            let Self { $($f,)* $($s: _,)* } = self;
++            $($crate::State::get($f, i)?;)*
++            Some(())
++        }
++    }
++} }
+diff --git a/crates/fm1-soc/src/clock.rs b/crates/fm1-soc/src/clock.rs
+new file mode 100644
+index 0000000..adf4bb6
+--- /dev/null
++++ b/crates/fm1-soc/src/clock.rs
+@@ -0,0 +1,158 @@
++//! The CPU clock a preview runs at, found while it plays. Two things break up the sound: a clock too low for the
++//! firmware, which then leaves audio blocks unfilled (`Refill`), and a clock too high for the device the emulator runs
++//! on. A firmware whose screen loop runs as often as it can takes twice the work at twice the clock for the same sound,
++//! so the clock goes down when the device does not keep up, and up when the firmware does not.
++
++/// The clocks, in MHz.
++const STEPS: [u64; 12] = [48, 56, 64, 72, 80, 90, 100, 120, 140, 160, 200, 240];
++/// 120 MHz, in `STEPS`: half the chip's, where most firmwares have all they need.
++const USUAL: usize = 7;
++/// A share of real time that leaves nothing for a slow moment. A phone lowers its own clock until a thread takes some
++/// 80 % of the time, so less than that says little.
++const FULL: f32 = 0.92;
++
++pub struct Clock {
++    at: usize,
++    /// where it goes back to when it can
++    base: usize,
++    /// share of real time the emulation takes, over the last 0.3 s or so
++    load: f32,
++    /// blocks left unfilled lately
++    hungry: f32,
++    starved: u64,
++    dropped: u32,
++    /// ms played, all told and at this clock
++    now: f32,
++    since: f32,
++    /// until when a clock counts as too low for the firmware, and as too high for the device
++    low: [f32; STEPS.len()],
++    high: [f32; STEPS.len()],
++    /// how long the next one that is too high will count as such
++    hold: f32,
++}
++
++impl Clock {
++    /// Begins at `mhz`. Below the usual clock (what this firmware came to on this device before) it goes up again when it can.
++    pub fn new(mhz: u64) -> Self {
++        let at = STEPS.iter().position(|&s| s >= mhz).unwrap_or(STEPS.len() - 1);
++        let none = [0.0; STEPS.len()];
++        Clock { at, base: at.max(USUAL), load: 0.0, hungry: 0.0, starved: 0, dropped: 0, now: 0.0, since: 0.0, low: none, high: none, hold: 2000.0 }
++    }
++    pub fn mhz(&self) -> u64 { STEPS[self.at] }
++
++    fn go(&mut self, to: usize) -> Option<u64> {
++        let to = to.min(STEPS.len() - 1);
++        if to == self.at { return None; }
++        // (the load to expect there, until it is known)
++        if to < self.at { self.load *= 0.85 }
++        (self.at, self.since, self.hungry) = (to, 0.0, 0.0);
++        Some(STEPS[to])
++    }
++
++    /// `played` ms of sound took `took` ms to make. `starved`: the blocks the firmware left unfilled so far
++    /// (`Refill::starved`); `dropped`: how often the device ran out of sound so far. The clock to go on at, when it is
++    /// another one.
++    pub fn step(&mut self, took: f32, played: f32, starved: u64, dropped: u32) -> Option<u64> {
++        if played <= 0.0 { return None; }
++        self.now += played;
++        self.since += played;
++        let k = (played / 300.0).min(1.0);
++        self.load += (took / played - self.load) * k;
++        self.hungry = self.hungry * (1.0 - k) + starved.saturating_sub(self.starved) as f32;
++        let ran_out = dropped > self.dropped;
++        (self.starved, self.dropped) = (starved, dropped);
++        // starting up is uneven, and so is the moment after a change
++        if self.now < 600.0 || self.since < 200.0 { return None; }
++        let (load, at) = (self.load, STEPS[self.at] as f32);
++        let there = move |i: usize| load * STEPS[i] as f32 / at;
++        if self.hungry >= 2.0 {
++            self.low[self.at] = self.now + 120_000.0;
++            let next = self.at + 1;
++            // (where it fits with room to spare, whatever made it too much before is over)
++            if next < STEPS.len() && (there(next) < 0.85 || self.load < FULL && self.high[next] <= self.now) {
++                // as far as half as fast again, when that fits: each step on the way breaks the sound
++                let far = (next..STEPS.len()).rev().find(|&i| STEPS[i] * 2 <= STEPS[self.at] * 3 && there(i) < 0.8);
++                return self.go(far.unwrap_or(next));
++            }
++        }
++        // (a firmware that has just started is all new code, which is slow once)
++        if self.now < 1500.0 { return None; }
++        if self.load > FULL || (ran_out && self.load > 0.7) {
++            // one that is too low breaks the sound up as well: only when this one is hopeless
++            if self.at > 0 && (self.low[self.at - 1] <= self.now || self.load > 1.1) {
++                for h in &mut self.high[self.at..] { *h = h.max(self.now + self.hold) }
++                self.hold = (self.hold * 2.0).min(120_000.0);
++                let to = (0..self.at).rev().find(|&i| there(i) < 0.95).unwrap_or(0);
++                return self.go(to.max(self.at.saturating_sub(3)));
++            }
++        } else if self.at < self.base && self.since > 1500.0 {
++            // with room to spare, whatever made it too much before is over: all the way back
++            if there(self.base) < 0.6 { return self.go(self.base); }
++            if self.since > 3000.0 && self.load < 0.8 && self.high[self.at + 1] <= self.now { return self.go(self.at + 1); }
++        }
++        None
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    /// A minute with a firmware that needs `need` MHz to fill its blocks, whose work on this device takes `fixed` of the
++    /// time and `each` for each MHz. The clocks it went through, and the seconds with broken sound.
++    fn play(start: u64, need: u64, fixed: f32, each: f32) -> (Vec<u64>, f32) {
++        let mut c = Clock::new(start);
++        let (mut starved, mut dropped, mut bad, mut went) = (0, 0, 0.0, vec![start]);
++        for _ in 0..60_000 / 33 {
++            let load = fixed + each * c.mhz() as f32;
++            if c.mhz() < need { starved += 2 }
++            if load > 1.0 { dropped += 1 }
++            if c.mhz() < need || load > 1.0 { bad += 0.033 }
++            went.extend(c.step(load * 33.0, 33.0, starved, dropped));
++        }
++        (went, bad)
++    }
++
++    #[test]
++    fn it_stays_where_all_is_well() {
++        assert_eq!(play(120, 60, 0.1, 0.003).0, [120]);
++        assert_eq!(play(240, 60, 0.1, 0.002).0, [240]);
++    }
++
++    #[test]
++    fn a_hungry_firmware_gets_more() {
++        let (went, bad) = play(120, 190, 0.1, 0.002);
++        assert!(went.last().unwrap() >= &200 && went.len() < 4, "{went:?}");
++        assert!(bad < 1.5, "{bad}");
++    }
++
++    #[test]
++    fn a_busy_moment_is_forgotten() {
++        let mut c = Clock::new(120);
++        let mut starved = 0;
++        for i in 0..900 {
++            if c.mhz() < 240 && i > 40 { starved += 2 }
++            c.step(if (40..70).contains(&i) { 40.0 } else { 10.0 }, 33.0, starved, 0);
++        }
++        assert_eq!(c.mhz(), 240);
++    }
++
++    #[test]
++    fn it_comes_back_after_a_busy_time() {
++        assert_eq!(STEPS[USUAL], 120);
++        let mut c = Clock::new(120);
++        for _ in 0..200 { c.step(40.0, 33.0, 0, 0); }
++        assert_eq!(c.mhz(), 48);
++        for _ in 0..90 { c.step(5.0, 33.0, 0, 0); }
++        assert_eq!(c.mhz(), 120);
++        assert_eq!(play(56, 48, 0.1, 0.003).0, [56, 120]);
++    }
++
++    #[test]
++    fn a_slow_device_does_less() {
++        let (went, bad) = play(120, 60, 0.3, 0.008);
++        assert!(went.last().unwrap() <= &80 && bad < 5.0, "{went:?} {bad}");
++        // nothing helps: it does not keep changing either
++        assert!(play(120, 100, 0.9, 0.004).0.len() < 12, "{:?}", play(120, 100, 0.9, 0.004));
++    }
++}
+diff --git a/crates/fm1-soc/src/hwdsp.rs b/crates/fm1-soc/src/hwdsp.rs
+index 6b7fe58..f51d890 100644
+--- a/crates/fm1-soc/src/hwdsp.rs
++++ b/crates/fm1-soc/src/hwdsp.rs
+@@ -446,6 +446,15 @@ fn vector(m: &mut impl Mem, d: u32, cnst: u32, room: &mut u64) -> u64 {
+     cycles
+ }
+ 
++impl HwDsp {
++    /// Another CPU clock: `t` takes a cycle of the old one to the new.
++    pub(crate) fn retime(&mut self, t: impl Fn(&mut u64)) { t(&mut self.done_at) }
++}
++
++fm1_core::state!(HwDsp {
++    con cadr cnst test1 pending ran done_at jobs
++} not {  });
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+diff --git a/crates/fm1-soc/src/hweq.rs b/crates/fm1-soc/src/hweq.rs
+index 69ffdcc..0542da1 100644
+--- a/crates/fm1-soc/src/hweq.rs
++++ b/crates/fm1-soc/src/hweq.rs
+@@ -207,6 +207,15 @@ fn store(m: &mut impl Mem, a: u32, f: u32, v: f64) {
+     }
+ }
+ 
++impl HwEq {
++    /// Another CPU clock: `t` takes a cycle of the old one to the new.
++    pub(crate) fn retime(&mut self, t: impl Fn(&mut u64)) { t(&mut self.done_at) }
++}
++
++fm1_core::state!(HwEq {
++    regs ram pending done_at state runs
++} not { buf });
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+diff --git a/crates/fm1-soc/src/hwsrc.rs b/crates/fm1-soc/src/hwsrc.rs
+index ec2eba1..1d517e3 100644
+--- a/crates/fm1-soc/src/hwsrc.rs
++++ b/crates/fm1-soc/src/hwsrc.rs
+@@ -161,6 +161,15 @@ impl HwSrc {
+     }
+ }
+ 
++impl HwSrc {
++    /// Another CPU clock: `t` takes a cycle of the old one to the new.
++    pub(crate) fn retime(&mut self, t: impl Fn(&mut u64)) { t(&mut self.done_at) }
++}
++
++fm1_core::state!(HwSrc {
++    regs pending done_at runs
++} not {  });
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+diff --git a/crates/fm1-soc/src/lcd.rs b/crates/fm1-soc/src/lcd.rs
+index d607858..6efff88 100644
+--- a/crates/fm1-soc/src/lcd.rs
++++ b/crates/fm1-soc/src/lcd.rs
+@@ -216,6 +216,23 @@ fn lcd_trace_on() -> bool {
+     *ON.get_or_init(|| std::env::var("FM1_LCD_TRACE").is_ok())
+ }
+ 
++fm1_core::state!(Lcd {
++    fb window cursor phase cmd arg arg_next pixel_hi frames revision inverted pixels_in_window display_on
++} not {  });
++
++impl fm1_core::State for Phase {
++    fn put(&self, o: &mut Vec<u8>) {
++        let v = match self { Phase::Cmd => (0u8, 0), Phase::Arg { need } => (1, *need), Phase::Pixel => (2, 0) };
++        fm1_core::State::put(&v, o)
++    }
++    fn get(&mut self, i: &mut &[u8]) -> Option<()> {
++        let mut v = (0u8, 0u32);
++        fm1_core::State::get(&mut v, i)?;
++        *self = match v { (0, _) => Phase::Cmd, (1, need) => Phase::Arg { need }, _ => Phase::Pixel };
++        Some(())
++    }
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+diff --git a/crates/fm1-soc/src/lib.rs b/crates/fm1-soc/src/lib.rs
+index bbccae2..9193179 100644
+--- a/crates/fm1-soc/src/lib.rs
++++ b/crates/fm1-soc/src/lib.rs
+@@ -25,6 +25,7 @@
+ 
+ use fm1_core::Bus;
+ 
++pub mod clock;
+ pub mod script;
+ pub mod flaky;
+ pub mod hwdsp;
+@@ -1753,6 +1754,12 @@ pub fn write_boot_info(soc: &mut Soc, at: u32, flash: &[u8]) -> u32 {
+     at
+ }
+ 
++fm1_core::state!(Soc {
++    bt_window lcd dbg_cause pc_guard_dirty pc_guard_spent emu_cause core1_charging core1_ticks core1_debt core1_dropped
++    ticks periph sfr_lo sfr paused sfc_con sfc_unenc sfc_from_flash cpu1_release cpu1_released_once cpu1_idle refill crc rand
++    lock_owner cpu1_running p33 hwdsp hweq hwsrc usb resets reset_req
++} not { board flash_part xip flash ram ovl sram2 loop_skip boot unknown_log console flaky_core1 gpio_writes miss_hist xip_cache sfc_key cpu1_fault waits audio_trace lcd_timed strict_align cpu1_survives xip_flash });
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+diff --git a/crates/fm1-soc/src/machine.rs b/crates/fm1-soc/src/machine.rs
+index 7d3de03..8eb5057 100644
+--- a/crates/fm1-soc/src/machine.rs
++++ b/crates/fm1-soc/src/machine.rs
+@@ -21,7 +21,7 @@
+ use crate::flaky::FlakyCore1;
+ use crate::fwsc::{self, UsrLayout};
+ use crate::{p33, stock_boot, stock_from_package, FlashPart, Region, Soc, Stock, Wait, XipCache, FLASH_SIZE, RAM_BASE, VEC_BASE};
+-use fm1_core::{Bus, Cpu, PlainState};
++use fm1_core::{Bus, Cpu, PlainState, State};
+ 
+ /// cpu0 runs in slices of this many instructions once cpu1 is running, cpu1 after each.
+ pub const SLICE: u32 = 1024;
+@@ -343,6 +343,9 @@ impl LoopSkip {
+         }
+     }
+ 
++    /// Another CPU clock: `t` takes a cycle of the old one to the new.
++    fn retime(&mut self, t: impl Fn(&mut u64)) { for v in [&mut self.next_try, &mut self.credit_at, &mut self.c1_next] { t(v) } }
++
+     /// May a probe start at cycle `now`? (the time's share of the credit added first)
+     fn may_probe(&mut self, now: u64) -> bool {
+         if now < self.next_try {
+@@ -980,14 +983,19 @@ pub fn released_cpu1(soc: &mut Soc, ram_size: usize) -> Option<Cpu> {
+     if std::env::var_os("FM1_DUAL_TRACE").is_some() {
+         eprintln!("cpu1 released at {} ms (entry {entry:#010x})", soc.periph.ms());
+     }
+-    let mut c1 = Cpu::new(if in_code { entry } else { RAM_BASE + 0x22b6 });
+-    c1.core_id = 1;
+-    c1.stop_checks = true; // (run_cpu1's probe stops it: see there)
++    let mut c1 = second_core(if in_code { entry } else { RAM_BASE + 0x22b6 });
+     c1.usp = RAM_BASE + 0x15eb4;
+     c1.sp = RAM_BASE + 0x16eb4;
+     Some(c1)
+ }
+ 
++fn second_core(entry: u32) -> Cpu {
++    let mut c1 = Cpu::new(entry);
++    c1.core_id = 1;
++    c1.stop_checks = true; // (run_cpu1's probe stops it: see there)
++    c1
++}
++
+ /// Run cpu1 for up to `cycles` instructions: interrupts from its own bank, then blocks or
+ /// single steps; back where it started with nothing changed means it is idle. It also stops
+ /// where it finds a lock cpu0 holds (`Soc::waits`: cpu0's slice is next, the rest of this run
+@@ -1380,9 +1388,67 @@ pub struct Machine {
+     halt: Option<String>,
+     /// the flash chip as booted: what `changed_sectors` compares it with
+     flash0: Vec<u8>,
++    /// the XIP window as booted, once a state was loaded (`load`)
++    xip0: Option<Vec<u8>>,
+ }
+ 
+ impl Machine {
++    /// What the machine is doing, for `load`: call it between two runs.
++    pub fn save(&self, o: &mut Vec<u8>) {
++        let Machine { cpu, cpu1, soc, pending_tick, .. } = self;
++        o.reserve(2 << 20);
++        cpu.put(o);
++        cpu1.is_some().put(o);
++        if let Some(c) = cpu1 { c.put(o) }
++        pending_tick.put(o);
++        soc.put(o);
++        soc.ram.put(o);
++        soc.ovl.put(o);
++        soc.sram2.put(o);
++        // the flash chip and the window on it: only once the firmware wrote to it
++        let wrote = soc.flash.revision != 0;
++        wrote.put(o);
++        if wrote { soc.flash.put(o); soc.xip.put(o) }
++    }
++
++    /// Go on from another machine's state (`save`), booted from the same package with the same options. This one keeps
++    /// its compiled code, so the next time it is quick. None, and a machine not to be run: the bytes are not a state.
++    pub fn load(&mut self, mut i: &[u8]) -> Option<()> {
++        let i = &mut i;
++        self.xip0.get_or_insert_with(|| self.soc.xip.clone());
++        self.halt = Some("no state".into());
++        self.cpu.get(i)?;
++        let mut two = false;
++        two.get(i)?;
++        if !two { self.cpu1 = None }
++        if two {
++            let jit_on = self.cpu.jit_on;
++            let c1 = self.cpu1.get_or_insert_with(|| { let mut c = second_core(0); c.jit_on = jit_on; c });
++            c1.get(i)?;
++        }
++        self.pending_tick.get(i)?;
++        let soc = &mut self.soc;
++        soc.get(i)?;
++        soc.ram.get(i)?;
++        soc.ovl.get(i)?;
++        soc.sram2.get(i)?;
++        let mut wrote = false;
++        wrote.get(i)?;
++        if wrote {
++            soc.flash.get(i)?;
++            soc.xip.get(i)?;
++        } else if soc.flash.revision != 0 {
++            soc.flash.mem.copy_from_slice(&self.flash0);
++            soc.flash.revision = 0;
++            soc.xip.clone_from(self.xip0.as_ref()?);
++        }
++        soc.waits = [None; 2];
++        soc.pc_guard_dirty = true;
++        soc.loop_skip = LoopSkip::new(soc.loop_skip.enabled);
++        self.halt = None;
++        i.is_empty().then_some(())
++    }
++
+     /// The chip and cpu0 as every boot starts them: the image in the XIP window, cpu0 at `entry`
+     /// with r0 at an empty boot-parameter pair.
+     fn start(xip: Vec<u8>, entry: u32, o: &Options) -> (Cpu, Soc) {
+@@ -1415,7 +1481,7 @@ impl Machine {
+ 
+     fn booted(cpu: Cpu, soc: Soc, usr: Option<usize>, usr_layout: UsrLayout) -> Machine {
+         let flash0 = soc.flash.mem.clone();
+-        Machine { cpu, cpu1: None, soc, usr, usr_layout, pending_tick: false, halt: None, flash0 }
++        Machine { cpu, cpu1: None, soc, usr, usr_layout, pending_tick: false, halt: None, flash0, xip0: None }
+     }
+ 
+     /// A bare image mapped at the XIP base and entered at `entry`: a blank flash chip, no board
+@@ -1465,6 +1531,22 @@ impl Machine {
+         ran
+     }
+ 
++    /// Another CPU clock from here on, between two runs: the firmware's clock, its sound and everything under way go on
++    /// where they were.
++    pub fn set_mhz(&mut self, mhz: u64) {
++        let soc = &mut self.soc;
++        let (was, hz) = (soc.periph.hz, mhz.max(1) * 1_000_000 * soc.periph.cycle_ticks);
++        if was == hz { return; }
++        let t = |v: &mut u64| if *v != u64::MAX { *v = (*v as u128 * hz as u128 / was as u128) as u64 };
++        soc.periph.set_hz(hz);
++        soc.hwdsp.retime(t);
++        soc.hweq.retime(t);
++        soc.hwsrc.retime(t);
++        soc.usb.retime(t);
++        soc.loop_skip.retime(t);
++    }
++    pub fn mhz(&self) -> u64 { self.soc.periph.hz / self.soc.periph.cycle_ticks / 1_000_000 }
++
+     /// Why the machine halted, if it has.
+     pub fn halted(&self) -> Option<&str> {
+         self.halt.as_deref()
+diff --git a/crates/fm1-soc/src/p33.rs b/crates/fm1-soc/src/p33.rs
+index 4480ddb..37ca6db 100644
+--- a/crates/fm1-soc/src/p33.rs
++++ b/crates/fm1-soc/src/p33.rs
+@@ -167,6 +167,10 @@ impl P33 {
+     }
+ }
+ 
++fm1_core::state!(P33 {
++    con dat step cmd addr regs changed
++} not { event }); // (taken as the write that made it ends)
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+diff --git a/crates/fm1-soc/src/periph.rs b/crates/fm1-soc/src/periph.rs
+index 1b8efa9..72eebe1 100644
+--- a/crates/fm1-soc/src/periph.rs
++++ b/crates/fm1-soc/src/periph.rs
+@@ -489,6 +489,29 @@ impl Periph {
+         self.cycles * 1000 / self.hz
+     }
+ 
++    /// Another CPU clock from here on, with everything timed where it was: each cycle kept is counted anew at the new clock.
++    pub(crate) fn set_hz(&mut self, hz: u64) {
++        let was = std::mem::replace(&mut self.hz, hz.max(1));
++        let t = |v: &mut u64| if *v != u64::MAX { *v = (*v as u128 * hz.max(1) as u128 / was as u128) as u64 };
++        for v in [
++            &mut self.cycles, &mut self.last_cnt_read, &mut self.skipped, &mut self.t4_base, &mut self.t5_next, &mut self.alnk_next,
++            &mut self.tick_start, &mut self.tick_next, &mut self.spi1_done_at, &mut self.spi1_irq_at, &mut self.spi1_wire,
++            &mut self.adc_next, &mut self.spi2_next, &mut self.usb_next, &mut self.usb_period, &mut self.wdt_at,
++            &mut self.uart.next, &mut self.uart.ot_next, &mut self.led_pend, &mut self.led_last, &mut self.led_since,
++        ] { t(v) }
++        self.led_acc.iter_mut().chain(&mut self.enc_next).for_each(t);
++        for r in &mut self.key_force { t(&mut r.t0); t(&mut r.dur) }
++        for (at, _) in &mut self.script { t(at) }
++        self.smk.retime(t);
++        for i in 0..self.tmr.len() {
++            if self.tmr[i].next == u64::MAX { continue; }
++            t(&mut self.tmr[i].start);
++            self.tmr[i].next = self.tmr[i].start + self.tmr_cycles(i, self.tmr[i].due);
++        }
++        self.c1_cnt_at = u64::MAX;
++        self.next_due = 0;
++    }
++
+     pub fn cycle_of_ms(&self, ms: u64) -> u64 {
+         ms * self.hz / 1000
+     }
+@@ -1582,6 +1605,27 @@ fn note_name(n: &str) -> Option<u8> {
+     (0..27).contains(&k).then_some(k as u8)
+ }
+ 
++fm1_core::state!(Uart {
++    con0 rxsadr rxeadr rxcnt otcnt hrxcnt since wr rpnd otpnd tpnd q next ot_next dropped
++} not {  });
++
++fm1_core::state!(Tmr {
++    con prd cnt0 start done due next pending
++} not {  });
++
++fm1_core::state!(Ramp {
++    from to t0 dur
++} not {  });
++
++fm1_core::state!(Periph {
++    hz cycles in_isr core1_load c1_cnt_at c1_cnt_reads core1_polls last_cnt_read cnt_streak next_due room_cap skipped t4_con t4_prd
++    t4_base t5_con t5_prd t5_next t5_pending alnk_con0 alnk_con1 alnk_con3 alnk_pend alnk_adr alnk_len alnk_half alnk_next audio
++    audio_halves adc_con adc_value ilat exc_pending icfg icfg1 tick_ctl tick_prd tick_start tick_next tick_pending spi1_pending
++    spi1_done_at spi1_irq_at spi1_wire adc_done adc_irq adc_next spi2_pending spi2_next usb_next usb_period usb_sof_irq usb_ctrl_irq
++    wdt_at tmr uart uart_irq sr_shift sr_latched pa_out ph_out led_acc led_key led_pend led_last led_since led_avg keys_down key_force
++    key_vel pa_dir pa_pu pa_hd0 pa_hd adc_noise enc_state enc_pending enc_next smk smk_vel_us adc_sample
++} not { board script cycle_ticks skip_idle adc_quiet });
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+diff --git a/crates/fm1-soc/src/ram.rs b/crates/fm1-soc/src/ram.rs
+index 9a40bd0..fafaa64 100644
+--- a/crates/fm1-soc/src/ram.rs
++++ b/crates/fm1-soc/src/ram.rs
+@@ -134,6 +134,17 @@ impl Ram {
+     }
+ }
+ 
++/// The bytes. The marks on code words stay the machine's own, and its blocks built from RAM are compared with memory again.
++impl fm1_core::State for Ram {
++    fn put(&self, o: &mut Vec<u8>) {
++        fm1_core::State::put(&self.data, o)
++    }
++    fn get(&mut self, i: &mut &[u8]) -> Option<()> {
++        self.code_writes += 1;
++        fm1_core::State::get(&mut self.data, i)
++    }
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+diff --git a/crates/fm1-soc/src/refill.rs b/crates/fm1-soc/src/refill.rs
+index 216060a..00d51da 100644
+--- a/crates/fm1-soc/src/refill.rs
++++ b/crates/fm1-soc/src/refill.rs
+@@ -70,6 +70,10 @@ fn is_flat(words: &[u32]) -> bool {
+     })
+ }
+ 
++fm1_core::state!(Refill {
++    last older sounding seen starved buf
++} not {  });
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+diff --git a/crates/fm1-soc/src/smk.rs b/crates/fm1-soc/src/smk.rs
+index 8c739da..05cc6d6 100644
+--- a/crates/fm1-soc/src/smk.rs
++++ b/crates/fm1-soc/src/smk.rs
+@@ -112,6 +112,9 @@ impl Default for Panel {
+ }
+ 
+ impl Panel {
++    /// Another CPU clock: `t` takes a cycle of the old one to the new.
++    pub(crate) fn retime(&mut self, t: impl Fn(&mut u64)) { self.c2_at.iter_mut().for_each(t) }
++
+     /// A byte into the 595 chain (SPI2): four make the word, in memory order.
+     pub fn spi2_byte(&mut self, b: u8) {
+         self.sr = (self.sr >> 8) | (b as u32) << 24;
+@@ -275,6 +278,10 @@ pub fn key_id(name: &str) -> Option<u8> {
+     n.strip_prefix('K').and_then(|k| k.parse::<u8>().ok()).filter(|&k| (k as usize) < NKEY)
+ }
+ 
++fm1_core::state!(Panel {
++    sr latched down c2_at pads pad_frames analog commons led_lit group_on
++} not {  });
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+diff --git a/crates/fm1-soc/src/spiflash.rs b/crates/fm1-soc/src/spiflash.rs
+index 14f4817..9f1f21b 100644
+--- a/crates/fm1-soc/src/spiflash.rs
++++ b/crates/fm1-soc/src/spiflash.rs
+@@ -269,6 +269,10 @@ impl SpiFlash {
+     }
+ }
+ 
++fm1_core::state!(SpiFlash {
++    mem con buf cs_low cmd nbytes addr wel pending_prog changed revision ops
++} not { trace jedec cut_at });
++
+ #[cfg(test)]
+ mod part_tests {
+     use super::FlashPart;
+diff --git a/crates/fm1-soc/src/usb.rs b/crates/fm1-soc/src/usb.rs
+index 37c1447..d5848c9 100644
+--- a/crates/fm1-soc/src/usb.rs
++++ b/crates/fm1-soc/src/usb.rs
+@@ -1141,6 +1141,19 @@ pub fn midi_from_packet(p: &[u8; 4], sysex: &mut Vec<u8>, out: &mut Vec<Vec<u8>>
+     out.push(p[1..1 + n].to_vec());
+ }
+ 
++fm1_core::state!(Ep {
++    txmaxp rxmaxp txcsr2 rxcsr2 tx_rdy rx_rdy rx_count data_end stall sent_stall setup_end underrun
++} not {  });
++
++impl Usb {
++    /// Another CPU clock: `t` takes a cycle of the old one to the new.
++    pub(crate) fn retime(&mut self, t: impl Fn(&mut u64)) { t(&mut self.sie_done_at); t(&mut self.sie_cycles); self.sie_cycles = self.sie_cycles.max(1) }
++}
++
++fm1_core::state!(Usb {
++    regs con1 sie_done_at sie_data faddr power intrtx intrrx intrusb intrtxe intrrxe intrusbe frame index ep
++} not { host frames addr ctl dev_desc conf lang product midi_in_ep midi_out_ep out_q in_q rx_sysex audio_want audio_stream audio_step audio audio_rate audio_packets audio_empty audio_underruns events trace sie_accesses out_packets in_packets cable sie_cycles });
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+diff --git a/crates/fm1-web/src/lib.rs b/crates/fm1-web/src/lib.rs
+index a4b4f5e..39608ea 100644
+--- a/crates/fm1-web/src/lib.rs
++++ b/crates/fm1-web/src/lib.rs
+@@ -20,6 +20,9 @@ use std::collections::VecDeque;
+ mod panel;
+ #[path = "../../fm1-live/src/panel_smk.rs"]
+ mod panel_smk;
++// (FM-1 Crate's: what a finger on the screen means)
++#[path = "../../../../../emu/src/touch.rs"]
++mod touch;
+ 
+ /// The machine: fm1_soc::machine's (its `cpu`, `cpu1`, `soc`, its run, halt and flash are reached
+ /// through `Deref`), with what is the page's own.
+@@ -817,6 +820,131 @@ pub extern "C" fn panel_slide(i: u32, y: f32) -> u32 {
+     }
+ }
+ 
++// FM-1 Crate: the clock follows what the firmware needs and the computer manages (fm1_soc::clock).
++static mut CLOCK: Option<fm1_soc::clock::Clock> = None;
++/// `played` ms of sound took `took` ms; `drops`: how often the computer ran out of sound so far. The clock it goes on at, in MHz.
++#[no_mangle]
++#[allow(static_mut_refs)]
++pub extern "C" fn fm1_clock(took: f32, played: f32, drops: u32) -> u32 {
++    let Some(m) = machine() else { return 0 };
++    let clock = unsafe { CLOCK.get_or_insert_with(|| fm1_soc::clock::Clock::new(m.m.mhz())) };
++    if m.m.soc.periph.audio_halves > 0 {
++        if let Some(mhz) = clock.step(took, played, m.m.soc.refill.starved, drops) { m.m.set_mhz(mhz) }
++    }
++    m.m.mhz() as u32
++}
++/// Go on from another's state (`fm1_state`), booted from the same package. 1 when it is one.
++///
++/// # Safety
++/// As `fm1_boot`, for `ptr` / `len`.
++#[no_mangle]
++pub unsafe extern "C" fn fm1_go_on(ptr: *mut u8, len: u32) -> u32 {
++    let state = unsafe { Vec::from_raw_parts(ptr, len as usize, len as usize) };
++    let Some(m) = machine() else { return 0 };
++    m.audio.clear();
++    let ok = m.m.load(&state).is_some();
++    unsafe { CLOCK = None };
++    m.m.soc.periph.audio.clear();
++    ok as u32
++}
++
++// FM-1 Crate: the machine's whole state for a second one to go on from, and that second one, which finds
++// out what a finger on the screen means. The second runs in an instance of its own, in a worker.
++static mut STATE: Vec<u8> = Vec::new();
++static mut TOUCH: Option<Finger> = None;
++static mut SPOT: [f32; 10] = [0.0; 10];
++struct Finger { hand: touch::Touch, found: touch::Found, base: std::sync::Arc<touch::Base>, next: usize }
++
++/// The state's length, 0 when the machine has stopped; `fm1_state_ptr` is good until the next call.
++#[no_mangle]
++#[allow(static_mut_refs)]
++pub extern "C" fn fm1_state() -> u32 {
++    let Some(m) = machine().filter(|m| m.halted().is_none()) else { return 0 };
++    unsafe {
++        STATE.clear();
++        m.m.save(&mut STATE);
++        STATE.len() as u32
++    }
++}
++#[no_mangle]
++#[allow(static_mut_refs)]
++pub extern "C" fn fm1_state_ptr() -> *const u8 { unsafe { STATE.as_ptr() } }
++
++/// 0, or 1 when the package does not unpack.
++///
++/// # Safety
++/// As `fm1_boot`, for `ptr` / `len`.
++#[no_mangle]
++pub unsafe extern "C" fn touch_boot(ptr: *mut u8, len: u32, mhz: u32) -> u32 {
++    let pkg = unsafe { Vec::from_raw_parts(ptr, len as usize, len as usize) };
++    let Ok(m) = machine::Machine::from_package(&pkg, None, &Machine::options(mhz)) else { return 1 };
++    unsafe { TOUCH = Some(Finger { hand: touch::Touch::new(m), found: Default::default(), base: Default::default(), next: touch::CONTROLS }) };
++    0
++}
++#[allow(static_mut_refs)]
++fn finger() -> Option<&'static mut Finger> { unsafe { TOUCH.as_mut() } }
++
++/// Begin again from this state (from fm1_alloc). `soon`: a finger waits for the knobs. 1 when it is one.
++///
++/// # Safety
++/// As `fm1_boot`, for `ptr` / `len`.
++#[no_mangle]
++pub unsafe extern "C" fn touch_look(ptr: *mut u8, len: u32, soon: u32) -> u32 {
++    let state = unsafe { Vec::from_raw_parts(ptr, len as usize, len as usize) };
++    let Some(t) = finger() else { return 0 };
++    t.hand.from(std::sync::Arc::new(state));
++    let Some(base) = t.hand.base() else { return 0 };
++    t.base = std::sync::Arc::new(base);
++    t.found.begin(t.base.clone(), soon != 0);
++    t.next = 0;
++    1
++}
++/// Try one more control. 0 when there are no more.
++#[no_mangle]
++pub extern "C" fn touch_step() -> u32 {
++    let Some(t) = finger().filter(|t| t.next < touch::CONTROLS) else { return 0 };
++    let e = t.hand.attempt(t.next, &t.base);
++    t.found.put(t.next, e);
++    t.next += 1;
++    (t.next < touch::CONTROLS) as u32
++}
++
++/// Ten numbers: the knob for across and its clicks for each pixel right and down, the same for along, the
++/// key, whether it is sure, how much of the picture around the spot is new, and what was tried: 0 not yet the
++/// knobs, 1 the knobs, 2 all. -1: no knob, no key.
++///
++/// # Safety
++/// `picture` is 240 x 240 pixels, the screen as it is now.
++#[no_mangle]
++#[allow(static_mut_refs)]
++pub unsafe extern "C" fn touch_spot(x: f32, y: f32, picture: *const u16) -> *const f32 {
++    let now = unsafe { std::slice::from_raw_parts(picture, touch::W * touch::W) };
++    let (s, new, (knobs, all)) = finger().map_or((touch::Spot::default(), 1.0, (false, false)), |t| {
++        let map = touch::read(&t.found.map);
++        (map.spot(x, y), map.stale_at(now, x, y), map.ready())
++    });
++    let d = |d: Option<touch::Drag>| d.map_or([-1.0, 0.0, 0.0], |d| [d.knob as f32, d.x, d.y]);
++    let (a, b) = (d(s.across), d(s.along));
++    unsafe {
++        SPOT = [a[0], a[1], a[2], b[0], b[1], b[2], s.key.map_or(-1.0, |k| k as f32), s.sure as u8 as f32, new, knobs as u8 as f32 + all as u8 as f32];
++        SPOT.as_ptr()
++    }
++}
++/// How much of the picture is new, 0 to 1.
++///
++/// # Safety
++/// As `touch_spot`.
++#[no_mangle]
++pub unsafe extern "C" fn touch_stale(picture: *const u16) -> f32 {
++    let now = unsafe { std::slice::from_raw_parts(picture, touch::W * touch::W) };
++    finger().map_or(1.0, |t| touch::read(&t.found.map).stale(now))
++}
++/// The knob times 256 and its clicks plus 128, or 0.
++#[no_mangle]
++pub extern "C" fn touch_seek(x: f32, y: f32) -> i32 {
++    finger().and_then(|t| t.hand.seek(&t.found, x, y, || false)).map_or(0, |(k, n)| k as i32 * 256 + n + 128)
++}
++
+ #[cfg(test)]
+ mod persistence_tests {
+     use super::*;
+diff --git a/web/worklet.js b/web/worklet.js
+index 493e77e..9347044 100644
+--- a/web/worklet.js
++++ b/web/worklet.js
+@@ -95,6 +95,18 @@ class Fm1 extends AudioWorkletProcessor {
+         else if (m.type === "resume") this.paused = false;
+         else if (m.type === "key") this.x.fm1_key(m.id, m.down ? 1 : 0);
+         else if (m.type === "enc") this.x.fm1_enc(m.enc, m.clicks);
++        else if (m.type === "state") {     // FM-1 Crate: for the worker that finds out what a finger means
++          const n = this.x.fm1_state();
++          const state = n ? new Uint8Array(this.x.memory.buffer, this.x.fm1_state_ptr(), n).slice() : null;
++          this.port.postMessage({ type: "state", to: m.to, state }, state ? [state.buffer] : []);
++        }
++        else if (m.type === "go-on") {     // FM-1 Crate: from the state of another, which played in a context with less room
++          const p = this.x.fm1_alloc(m.state.byteLength);
++          new Uint8Array(this.x.memory.buffer, p, m.state.byteLength).set(m.state);
++          this.x.fm1_go_on(p, m.state.byteLength);
++          this.paused = false;
++          this.port.postMessage({ type: "went-on" });
++        }
+         else if (m.type === "pot") this.x.fm1_pot(m.value);
+         else if (m.type === "midi") for (const b of m.bytes) this.x.fm1_midi(b);
+         else if (m.type === "analog") this.x.fm1_analog(m.idx, m.value);   // SMK-37: pads, faders, wheels
+@@ -157,7 +169,9 @@ class Fm1 extends AudioWorkletProcessor {
+     this.timedStarved = 0;              // and the audio blocks the firmware left unfilled by then
+     this.board = x.fm1_board();         // 0 the FM-1, 1 the SMK-37 (the package says which)
+     this.seq = m.seq;
+-    this.paused = false;
++    this.paused = !!m.wait;
++    // FM-1 Crate: the wall clock against the audio's, whose lead grows each time the sound stopped for want of it
++    this.drops = 0; this.lead = Infinity; this.leadWas = null; this.leadAt = now();
+     this.snapshots = [];
+     this.flashRevision = x.fm1_flash_revision();
+     this.observedRevision = this.flashRevision;
+@@ -211,6 +225,11 @@ class Fm1 extends AudioWorkletProcessor {
+     const n = out[0].length;
+     const playing = this.playing;       // (the worst quantum: of those once audio played)
+     const t0 = now();
++    this.lead = Math.min(this.lead, t0 - currentTime * 1000);
++    if (t0 - this.leadAt > 400) {
++      if (this.leadWas !== null && this.lead - this.leadWas > 4 && this.lead - this.leadWas < 2000 && playing) this.drops++;
++      this.leadWas = this.lead; this.lead = Infinity; this.leadAt = t0;
++    }
+     let have;
+     try {
+       have = x.fm1_render(n, this.budget);
+@@ -254,7 +273,7 @@ class Fm1 extends AudioWorkletProcessor {
+       if (pads) transfer.push(pads.buffer);
+       // Report the preceding interval: its final postMessage is included in its timing.
+       const ms = x.fm1_ms(), idle = x.fm1_idle_ms?.() ?? 0, starved = x.fm1_starved?.() ?? 0;
+-      this.port.postMessage({ type: "frame", seq: this.seq, lcd, leds, ms,
++      this.port.postMessage({ type: "frame", seq: this.seq, lcd, leds, ms, mhz: this.mhz, drops: this.drops,
+         short: this.short, halted: x.fm1_halted(), jit: this.jit, pads, playing: this.playing,
+         busy: this.lastTiming?.busy ?? 0, worst: this.lastTiming?.worst ?? 0,
+         emulated: this.lastTiming?.emulated ?? 0, idle: this.lastTiming?.idle ?? 0, starved: this.lastTiming?.starved ?? 0,
+@@ -266,6 +285,10 @@ class Fm1 extends AudioWorkletProcessor {
+       this.lastTiming = { busy: this.busy + took, worst: playing ? Math.max(this.worst, took) : this.worst,
+         emulated: ms - this.timedMs, idle: idle - this.timedIdle, starved: starved - this.timedStarved,
+         quanta: this.reportCalls, frames: this.reportFrames / this.reportCalls };
++      if (this.playing) {
++        const mhz = x.fm1_clock(this.lastTiming.busy, this.reportFrames / sampleRate * 1000, this.drops);
++        if (mhz !== this.mhz) { this.mhz = mhz; this.budget = budgets(mhz, n).play; }
++      }
+       this.timedMs = ms;
+       this.timedIdle = idle;
+       this.timedStarved = starved;

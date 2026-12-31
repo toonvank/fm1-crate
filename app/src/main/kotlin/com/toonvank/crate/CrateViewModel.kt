@@ -342,6 +342,12 @@ class CrateViewModel(private val app: Application) : AndroidViewModel(app) {
     fun preview(e: CatalogEntry) = fetch(e) { open(Screen.Preview(e.name, e.sha256!!, e.id)) }
     var fullSpeed by mutableStateOf(prefs.getBoolean("fullspeed", false)); private set
     fun speed(full: Boolean) { fullSpeed = full; prefs.edit().putBoolean("fullspeed", full).apply() }
+    /** The clock a preview starts at: what this firmware came to on this phone last time. */
+    fun clock(sha: String) = if (fullSpeed) 240 else clocks.getInt(sha, 120)
+    fun clocked(sha: String, mhz: Int) { if (!fullSpeed) clocks.edit().apply { if (mhz != 120) putInt(sha, mhz) else remove(sha) }.apply() }
+    private val clocks = app.getSharedPreferences("clocks", 0)
+    /** The screen of a preview was touched before: no need to say that it can be. */
+    var touched: Boolean get() = prefs.getBoolean("touched", false); set(v) { if (v != touched) prefs.edit().putBoolean("touched", v).apply() }
     var alerts by mutableStateOf(prefs.getBoolean("alerts", true)); private set
     fun alerts(on: Boolean) { alerts = on; prefs.edit().putBoolean("alerts", on).apply() }
 

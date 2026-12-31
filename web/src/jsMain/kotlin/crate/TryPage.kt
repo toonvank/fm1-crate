@@ -1,6 +1,9 @@
 package crate
 
 import androidx.compose.runtime.*
+import fm1.core.Fingers
+import fm1.core.Hands
+import fm1.core.Panel
 import kotlinx.browser.document
 import kotlinx.browser.window
 import kotlinx.coroutines.*
@@ -11,12 +14,6 @@ import org.w3c.dom.HTMLElement
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private val KNOBS = listOf("SELECT" to 0, "PRESET" to 6, "ALGO" to 1, "K1" to 2, "K2" to 3, "K3" to 4, "K4" to 5)
-private val BUTTONS = listOf(
-    listOf("OCT−" to 0, "FX" to 2, "SCL" to 3, "ENV" to 4, "LFO" to 5, "EDIT" to 6, "GLO" to 7),
-    listOf("OCT+" to 1, "HOME" to 8, "SAVE" to 9, "ARP" to 10, "SEQ" to 11, "PLAY" to 12, "REC" to 13),
-)
-private val WHITES = (0..26).filter { (it + 5) % 12 !in setOf(1, 3, 6, 8, 10) }
 /** Computer keys as on a tracker's piano: A is C4. */
 private val TYPED = "awsedftgyhujkolp;'".withIndex().associate { (i, c) -> c.toString() to 21 + i }
 
@@ -36,13 +33,16 @@ fun TryPage(arg: String) {
         var p: Player? = null
         try {
             val bytes = if (e != null) { check(e.installable) { "This one can only be run by its maker's page" }; c.fetch(e) } else c.packages.get(arg.split(':')[1]) ?: error("The file is no longer here. Open it again.")
-            p = Player(bytes, c.newChip == true, if (c.fullSpeed) 240 else 120)
-            player = p; p.start(); awaitCancellation()
+            val key = "clock:" + (e?.sha256 ?: arg.split(':')[1])
+            // (what this firmware came to on this computer last time)
+            p = Player(bytes, c.newChip == true, if (c.fullSpeed) 240 else Prefs[key]?.toIntOrNull() ?: 120) { if (!c.fullSpeed) Prefs[key] = if (it != 120) it.toString() else null }
+            player = p; p.start(); p.watch()
         } catch (x: CancellationException) { throw x } catch (x: Throwable) { error = x.message ?: "This firmware does not run here" } finally { player = null; p?.close() }
     }
     val x = player
+    // What makes sound goes on with another tab in front.
     DisposableEffect(x) {
-        val f: (org.w3c.dom.events.Event) -> Unit = { if (document.asDynamic().visibilityState == "hidden") x?.pause() else x?.resume() }
+        val f: (org.w3c.dom.events.Event) -> Unit = { if (document.asDynamic().visibilityState == "hidden") { if (x?.sounding == false) x.pause() } else x?.resume() }
         document.addEventListener("visibilitychange", f); onDispose { document.removeEventListener("visibilitychange", f) }
     }
     Keys(x) { k, down ->
@@ -67,20 +67,50 @@ fun TryPage(arg: String) {
     Div({ classes("unit") }) {
         Div({ classes("top") }) {
             Div({ classes("lcd") }) {
-                if (x != null) key(x) { Div({ classes("screen"); label("The firmware's screen"); attr("role", "img"); ref { it.appendChild(x.picture); onDispose { x.picture.remove() } } }) }
+                if (x != null) key(x) { Glass(x) }
                 val why = error ?: x?.error
                 if (why != null) Div({ classes("over") }) { B { Text("The preview stopped") }; P { Text(why) }; P { Text("It may still work on a real FM-1.") }; Btn("Restart", "restart") { run++ } }
                 else if (x?.waiting == true) Button({ classes("over", "go"); type(ButtonType.Button); onClick { x.resume() } }) { Icon("play", true); Text("Start") }
                 else if (x == null || !x.running) Div({ classes("over") }) { Spinner() }
             }
             Div({ classes("controls") }) {
-                Div({ classes("knobs") }) { for ((n, id) in KNOBS) Knob(x, n, id) }
-                for (row in BUTTONS) Div({ classes("pads") }) { for ((n, id) in row) Pad(x, n, id, x?.leds?.get(id) ?: 0f) }
+                Div({ classes("knobs") }) { for ((n, id) in Panel.KNOBS) Knob(x, n, id) }
+                for (row in Panel.BUTTONS) Div({ classes("pads") }) { for ((n, id) in row) Pad(x, n, id, x?.leds?.get(id) ?: 0f) }
             }
         }
         Piano(x)
-        P({ classes("hint", "mid", "keys-hint") }) { Text("Computer keys: A to ' play, Z and X change the octave, space is PLAY, arrows turn SELECT. Scroll or drag a knob to turn it.") }
+        P({ classes("hint", "mid", "keys-hint") }) { Text("Touch the screen: drag a value, tap a step or a row. Computer keys: A to ' play, Z and X change the octave, space is PLAY, arrows turn SELECT. Scroll or drag a knob to turn it.") }
     }
+}
+
+/** The firmware's screen. Fingers on it work the knobs and keys that belong to what they touch. */
+@Composable
+private fun Glass(x: Player) {
+    val scope = rememberCoroutineScope()
+    var marks by remember { mutableStateOf(emptyList<Fingers.Mark>()) }
+    val fingers = remember {
+        object : Hands {
+            val all = Fingers(this)
+            override fun key(id: Int, down: Boolean) = x.key(id, down)
+            override fun turn(knob: Int, clicks: Int) = x.turn(knob, clicks)
+            override fun ask(finger: Long, x: Float, y: Float) { scope.launch { player.spot(x, y) { all.known(finger, it); marks = all.marks } } }
+            override fun seek(x: Float, y: Float) = player.seek(x, y)
+            override fun tap(id: Int) { scope.launch { try { key(id, true); delay(70) } finally { key(id, false) } } }
+            val player = x
+        }.all
+    }
+    Div({
+        classes("screen"); label("The firmware's screen. Drag a value, tap a step or a row."); attr("role", "img")
+        ref { el ->
+            el.insertBefore(x.picture, el.firstChild)
+            fun at(p: dynamic): Pair<Float, Float> { val r = el.getBoundingClientRect(); return ((p.clientX as Double - r.left) * 240 / r.width).toFloat() to ((p.clientY as Double - r.top) * 240 / r.height).toFloat() }
+            fun id(p: dynamic) = (p.pointerId as Number).toLong()
+            val off = hold(el, { p -> val (a, b) = at(p); val i = id(p); fingers.down(i, a, b); scope.launch { delay(Fingers.HOLD); fingers.held(i); marks = fingers.marks } },
+                { p -> val (a, b) = at(p); fingers.move(id(p), a, b); marks = fingers.marks },
+                { p -> if (p.type == "pointercancel") fingers.drop(id(p)) else fingers.up(id(p)); marks = fingers.marks })
+            onDispose { off(); fingers.clear(); x.picture.remove() }
+        }
+    }) { for (m in marks) Span({ classes("mark"); style { property("left", "${m.x / 2.4}%"); property("top", "${m.y / 2.4}%") } }) { Text(m.text) } }
 }
 
 /** Follows a pointer that went down on [el] until it is released, wherever it goes. */
@@ -136,8 +166,8 @@ private fun Piano(x: Player?) = key(x) {
         }
     }) {
         for (k in 0..26) {
-            val white = k in WHITES
-            Div({ classes(if (white) "white" else "black"); if (k in held) classes("down"); attr("data-key", "$k"); style { property("--led", "${(x?.leds?.get(14 + k) ?: 0f).coerceIn(0f, 1f)}"); if (!white) property("left", "${WHITES.count { it < k } * 100.0 / WHITES.size}%") } })
+            val white = k in Panel.WHITES
+            Div({ classes(if (white) "white" else "black"); if (k in held) classes("down"); attr("data-key", "$k"); style { property("--led", "${(x?.leds?.get(14 + k) ?: 0f).coerceIn(0f, 1f)}"); if (!white) property("left", "${Panel.WHITES.count { it < k } * 100.0 / Panel.WHITES.size}%") } })
         }
     }
 }

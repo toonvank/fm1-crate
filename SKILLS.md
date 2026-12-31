@@ -1,6 +1,6 @@
 ---
 name: fm1-crate
-description: Work on FM-1 Crate, the native Android app that browses, previews and installs firmwares for the M-VAVE FM-1. Use it to change screens, filters, the collection or its sync, the install flow, the in-app preview, or to make a release.
+description: Work on FM-1 Crate, the Android, desktop and web app that browses, previews and installs firmwares for the M-VAVE FM-1. Use it to change screens, filters, the collection or its sync, the install flow, the in-app preview and its touch control, or to make a release.
 ---
 
 # Working on FM-1 Crate
@@ -18,7 +18,10 @@ description: Work on FM-1 Crate, the native Android app that browses, previews a
 | `core/…/Library.kt` | Wishlist, queue, ratings, notes, history, and merging two copies |
 | `core/…/MidiRoutes.kt`, `MidiHub.kt` in `app/` and `web/` | MIDI routing: which device plays which, held notes, opening the ports |
 | `core/src/sim/` | A simulated FM-1, for tests and for debug builds on an Android emulator |
-| `emu/` | Rust: fm1-emu behind a small JNI API |
+| `emu/` | Rust: fm1-emu behind a small JNI API. `src/touch.rs` finds out what a finger on the firmware's screen means |
+| `emu/upstream/` | The fm1-emu commit we build, and our patch on it: copying a machine's state, a clock that adapts, exports for the web |
+| `core/…/Touch.kt` | What a drag, a tap and a swipe do with the answer, for every platform |
+| `app/…/Stage.kt` | A preview that plays on without its screen: notification, audio focus, the bar in the app |
 | `app/…/CrateViewModel.kt` | All state |
 | `app/…/Installer.kt` | The phone's side of an install: storage, wake lock, notification |
 | `app/…/*Screen*.kt` | Compose screens, Material 3 Expressive |
@@ -94,6 +97,21 @@ Never send remote-control messages. Check identity and use `Installer.inspect` t
 
 The audio thread owns the emulated machine and paces it. Input and the picture have their own locks, so the UI never waits for it.
 `cd emu && cargo run --release --example bench -- file.fwsc 120` reports how much faster than real time a firmware runs.
+
+fm1-emu is fetched into `build/fm1-emu` and patched by `scripts/upstream.sh`. Change it there, then run `scripts/upstream.sh --save` to write
+`emu/upstream/state.patch` again. Without `--save` your change is lost with the next patch or commit.
+
+**Stutter** has two causes that ask for the opposite. A clock too low leaves the firmware's audio blocks unfilled (`Refill::starved`); a clock too high is more than
+the device can do. `clock.rs` (in the patch) weighs them while it plays, and `Machine::set_mhz` changes the clock without a sound. A new field in the emulator
+that holds a cycle must also go in `set_hz`, and one that is state in its `state!` list.
+`cargo run --release --example stutter -- file.fwsc 120 3.5 auto` plays 20 seconds and tells what would be missing on a device 3.5 times slower than yours.
+
+**Touch** has no rules for single firmwares, and should not get any. A second machine takes a copy of the playing one's state, tries every knob and key from there and
+notes where the picture changes. Each spot goes to the control whose changes gather there. The search runs with a lower priority than the sound. It starts when the picture is no
+longer the one it knows. `cargo run --release --example touch -- file.fwsc out.ppm t120,60 -v` paints the result and explains one spot, and
+`scripts/touch-smoke.py file.fwsc tap:72,60 drag:30,210,30,180` tries it in the web version.
+
+**Playing on.** Only what made sound in the last 5 seconds goes on without its screen. `PlayService` holds it in the foreground.
 
 ## Check a change
 

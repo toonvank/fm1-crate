@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.6.0 (31 December 2026)
+
+**Play a firmware by touching its screen.** On *Try it*, drag a dial or a fader, tap a step, a pad or a row. It works with every firmware, without a list: while you
+play, Crate tries all knobs and keys on a hidden copy of the firmware and sees what each one changes. A label shows which one you are using. On Android,
+on the web and on the desktop, there with the mouse too.
+
+**It plays on when you close the app.** On Android, what makes sound goes on with the screen off, in other apps and after you swipe Crate away, with Pause and Stop
+in the notification and a bar in the app. It pauses when you unplug your headphones, and ends after 10 minutes of silence. In a browser it goes on in another tab.
+
+**Fewer stutters in previews.** Two different things caused them:
+
+- Some firmwares need more than the half clock speed previews ran at, on any phone or computer. VOXBORG and Harmodin missed almost half of their sound.
+  The clock now goes up by itself when a firmware needs it, and Crate remembers that.
+- Others are too heavy for the phone. The clock now goes down when the phone does not keep up. The phone is also told beforehand how much work is coming, and
+  the sound gets a larger buffer sooner. On the web and on the desktop, a preview that keeps running out of sound moves to a larger buffer while it plays.
+
+A very quick press on a key is no longer missed by a firmware that looks at its keys less often.
+
 ## 0.5.0 (30 December 2026)
 
 **MIDI routing.** Play your FM-1 from another keyboard, pads or a sequencer, without a second app. Connect both, open **My FM-1** and press **Plays FM-1**
