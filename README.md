@@ -68,7 +68,7 @@ Crate reads [fm1-base](https://github.com/tidelands/fm1-base)'s mirror and both 
 | Send their screen as they are | 92 | *Live screen built in* |
 | Have a separate Big Screen version by Patrick F. Kellogg | 276 | *Has a Big Screen version*. The firmware's page links to it. |
 | Neither of the above | 316, plus M-VAVE's own V15 | |
-| Crate can add a live screen, see below | 358 of the last two rows | *Live screen patch available* |
+| Crate can add a live screen, see below | 546 of the last two rows, and it can try any other | *Live screen patch available* |
 
 ### Add live screen (experimental)
 
@@ -76,23 +76,27 @@ Crate reads [fm1-base](https://github.com/tidelands/fm1-base)'s mirror and both 
 
 *[KMEN](https://github.com/oliverstej-ux/kmen-fm1) by spiralshawty, MPL-2.0. Recorded with a simulated FM-1; the picture is what the patched firmware sends in an emulator.*
 
-If **Show live screen** gets no picture, Crate can offer to patch the firmware so that it does send one. It does this for 358 firmwares,
-**KMEN** and **NACHTFAHRT** among them. Each of these releases was checked in an emulator: the picture is right, and without a viewer it looks and sounds the same as before.
-The patch belongs to one exact release, so after an update of a firmware it has to be checked again.
-Read the name and version in the warning. **Not now** leaves your FM-1 alone. **Patch & show live screen** installs the modified
-release in one write and opens the viewer after the FM-1 restarts. Turn a knob or change pages if part of the picture is missing:
-the patch sends what the FM-1 redraws.
+A firmware that does not send its screen can get that from Crate while it is installed. On the install screen, under **Add to …**, switch on **Live screen**.
+An update of the firmware starts with the switch as you had it. **My FM-1** says whether the firmware on your FM-1 can get one, and has an **Add live screen** button.
+
+- **546 firmwares have a tested patch,** **KMEN** and **NACHTFAHRT** among them. Each release was played in an emulator next to the original: the picture is
+  right, and without a viewer it looks and sounds as before. While you watch, 22 of them lose some of the MIDI notes they send themselves, and 5 fill their picture
+  in as you change pages. Crate says so before it installs one. **Discover → Filters → Live screen patch available** lists them.
+- **Any other firmware: Try it.** A file of your own or a release from today has no patch on the list. On Android, **Try it** on the install screen works out
+  where the live screen goes and plays the patched firmware next to the original in Crate's emulator, on your phone. That takes about half a minute. You get the
+  switch only if it passes the same test. If not, Crate says why, and installs the firmware as it is. Such a patch was checked on your phone only.
+- **Some can't have one:** the official V15, firmwares that come with M-VAVE's own update loader, and the ones that fail the test. COLD NEON is one of those:
+  its sound breaks up while it sends its screen.
+
+The patch belongs to one exact release, so after an update of a firmware it has to be checked again. Turn a knob or change pages if part of the picture is
+missing: the patch sends what the FM-1 redraws. If **Show live screen** gets no picture and Crate knows which release is on your FM-1, it offers the patch there too.
 
 **Back up your sounds and songs first.** This replaces the firmware and may erase your work. Keep the FM-1 powered and connected throughout.
-Crate checks the original and patched files locally. The FM-1 reports a product code over USB, not a file checksum, so a different build
-with the same code will also be replaced. Reinstall the original release without the patch to remove it.
+Crate adds the patch itself: the firmware's maker did not make or check it. Only the very bytes that were tested are installed. The FM-1 reports a product
+code over USB, not a file checksum, so a different build with the same code will also be replaced. Install the release with the switch off to remove the patch.
 
-**Discover → Filters → Live screen patch available** lists the exact releases. You can also choose **Install → Add live screen**
-before installing one. 20 of them share their USB code with another firmware. Crate can't tell those apart over USB,
-so choose the firmware yourself in Discover. While you watch the screen, 96 of them lose some of the MIDI notes they send themselves; Crate says so before it patches one.
-The patch is unavailable for stock V15 and untested releases.
-
-Live viewing and patching have been tested with simulated USB and firmware running in an emulator. Hardware testing is still needed.
+KMEN with the patch has shown its screen on a real FM-1, from an Android phone. All the others were tested in the emulator only. The patches of Crate 0.6.0
+sent nothing on a real FM-1; Crate recognises one and offers the new patch.
 
 ## Play it from another keyboard
 
@@ -116,8 +120,8 @@ Android 8 or newer, 64-bit. [Obtainium](https://github.com/ImranR98/Obtainium) a
 from this page and tell you when there is a new version. Tap their button at the top on your phone, with the app installed. Both buttons use the same link.
 For F-Droid, Crate has [its own repository](https://toonvank.github.io/fm1-crate/); it is not in the official one.
 
-> **Early version.** The Linux app installed DUB-1 → official V15 → KMEN on a real FM-1. Direct switching between custom firmwares
-> and the live screen patch have only been tested in simulation. Back up your FM-1 first, and
+> **Early version.** On a real FM-1, the Linux app installed DUB-1 → official V15 → KMEN, and the Android app installed MANIFOLD and KMEN and showed
+> KMEN's screen with the live screen patch. Everything else, leaving FM1 Open included, was tested in simulation and in an emulator. Back up your FM-1 first, and
 > [tell us](https://github.com/toonvank/fm1-crate/issues) how it went.
 
 ## On Android, on a computer, or in the browser
@@ -178,8 +182,9 @@ take two: Crate installs the official V15, checks that the unit reports V15, the
 **My FM-1 › Back to the official V15** takes you back at any time. If an install is cut off, leave the FM-1 on, reconnect, and press **Finish the install**.
 If nothing finds your FM-1 any more, see the hub's [rescue guide](https://thefirmwarehub.com/tools/rescue/).
 
-**M-VAVE's FM1 Open,** and the few firmwares built on it, are the exception: go back to V15 with [M-VAVE's own page](https://open.m-vave.com/fm1-workbench)
-first, which also puts V15's sounds back. Crate tells you when your FM-1 runs one of these.
+**M-VAVE's FM1 Open,** and the few firmwares built on it, only make way for the official V15. Crate asks for that the way M-VAVE's own page does, installs
+V15, puts V15's own sounds back and then installs the firmware you picked: two writes. This was tested with real FM1 Open firmwares in an emulator, not yet on a
+real FM-1. [M-VAVE's own page](https://open.m-vave.com/fm1-workbench) does the first step too, if Crate's does not work for you.
 
 **Newer FM-1s:** units sold since autumn 2026 have another flash chip, and some firmwares do not save on it. Tell Crate which one you have
 in Settings, and it refuses the ones that do not fit.
