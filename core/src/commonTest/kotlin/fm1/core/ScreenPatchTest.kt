@@ -116,9 +116,12 @@ class ScreenPatchTest {
         assertEquals(listOf("test", "1", "FM-1_236900", "a".repeat(64), "b".repeat(64)), listOf(p.entryId, p.version, p.product, p.original, p.result))
         assertTrue(p.offered && !p.losesMidi && !p.inParts)
         assertTrue(ScreenPatch.parse("$line m").let { it.offered && it.losesMidi && !it.inParts })
-        assertTrue(ScreenPatch.parse("$line mp").let { it.losesMidi && it.inParts })
+        assertTrue(ScreenPatch.parse("$line mp").let { it.losesMidi && it.inParts && !it.held && !it.soundChanges && !it.more })
+        assertTrue(ScreenPatch.parse("$line hs").let { it.held && it.soundChanges && !it.losesMidi && !it.more && it.cautions.size == 2 })
+        // A letter of a later list: the line stays, and Crate says that there is more to it.
+        assertTrue(ScreenPatch.parse("$line my").let { it.offered && it.losesMidi && it.more && it.cautions.any { c -> "Update Crate" in c } })
         assertFalse(ScreenPatch.parse("$known x").offered)
-        for (bad in listOf("$line y", "$line x", known, "$known 8dc10 -", "$known 8dc10 - 530.532.538.45.0", line.replace("1c1a7d0", "4000000"), line.dropLast(8), line.dropLast(3), line.replace("236900", "236900;"), line.replace("aaaa", "AAAA"), line.replace(".0;", ".3;")))
+        for (bad in listOf("$line Y", "$line 1", "$line m p", known, "$known 8dc10 -", "$known 8dc10 - 530.532.538.45.0", line.replace("1c1a7d0", "4000000"), line.dropLast(8), line.dropLast(3), line.replace("236900", "236900;"), line.replace("aaaa", "AAAA"), line.replace(".0;", ".3;")))
             assertFails(bad) { ScreenPatch.parse(bad) }
         // An FM-1 that has a withdrawn patch is still known by it, but it is never made again.
         assertTrue(ScreenPatch.parse("$known x").sends)

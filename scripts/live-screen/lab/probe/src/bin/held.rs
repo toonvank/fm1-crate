@@ -5,11 +5,15 @@
 //! CLOCKS=N: the original on N more clocks as well (75 kHz less each time, as second.py does): how much its loudness changes by a harmless change
 //! of timing alone. UNASKED=1: nobody asks, so this is the patched firmware without a viewer against the original, played longer and harder than
 //! livetest plays them.
+//! PACE=SHARE: a viewer that takes the screen in gulps. It asks, takes one screen's worth of painting (or 150 ms), says stop, and leaves the
+//! firmware alone for SHARE times as long (2: the firmware is held a third of the time at most), at least 40 ms.
 use fm1_soc::Action;
 use probe::Unit;
 
 const KEYS: [u8; 16] = [21, 7, 4, 24, 5, 8, 28, 2, 6, 12, 26, 3, 10, 22, 8, 8];
 const ASK: [u8; 6] = [0xF0, 0x7D, 0x4C, 0x56, 1, 0xF7];
+/// anything that is not the request stops the sender at once; this says so, and no firmware knows it
+const STOP: [u8; 6] = [0xF0, 0x7D, 0x4C, 0x56, 2, 0xF7];
 
 /// one step each 50 ms. `poke`: PLAY each 400 ms and a knob each 100 ms, as e2e.py does; else a key each 400 ms and a knob between, as livetest does
 fn play(u: &mut Unit, i: u64, poke: bool) {
@@ -26,13 +30,20 @@ struct Got { xfers: usize, bytes: u64, rms: f64, late: f64, starved: u64, msgs: 
 
 fn one(pkg: &[u8], poke: bool, khz: u64) -> Result<Got, String> {
     let asks = std::env::var("UNASKED").is_err();
+    let pace: Option<u64> = std::env::var("PACE").ok().and_then(|v| v.parse().ok());
+    let (mut on, mut since, mut painted, mut until) = (false, 0u64, 0u64, 0u64);
     let mut u = Unit::at_khz(pkg, khz)?;
     u.run(2000)?; u.take(); u.m.soc.lcd_log.clear();
     let (s0, mut e, mut n, mut e2, mut n2, mut msgs) = (u.m.soc.refill.starved, 0f64, 0u64, 0f64, 0u64, 0);
-    for i in 0..160u64 {
-        if i % 2 == 0 && asks { u.send(&ASK); }
-        play(&mut u, i, poke);
-        let end = u.ms() + 50;
+    for j in 0..1600u64 {                                   // 5 ms each
+        let i = j / 10;
+        if let (Some(share), true) = (pace, asks) {
+            let (now, bytes) = (u.ms(), u.m.soc.lcd_log.iter().map(|x| x.1 as u64).sum::<u64>());
+            if on && (bytes - painted >= 115_200 || now - since >= 150) { u.send(&STOP); u.send(&STOP); on = false; until = now + (share * (now - since)).max(40); }
+            else if !on && now >= until { u.send(&ASK); on = true; since = now; painted = bytes; }
+        } else if j % 20 == 0 && asks { u.send(&ASK); }
+        if j % 10 == 0 { play(&mut u, i, poke); }
+        let end = u.ms() + 5;
         while u.ms() < end {
             u.m.run(4000)?;
             for s in u.m.soc.periph.audio.drain(..) { let q = (s as f64) * (s as f64); e += q; n += 1; if i >= 80 { e2 += q; n2 += 1; } }

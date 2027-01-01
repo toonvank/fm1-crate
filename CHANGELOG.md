@@ -1,13 +1,15 @@
 # Changelog
 
-## Next
+## 0.6.1 (1 January 2027)
 
 **A live screen that works on a real FM-1, for 567 firmwares.** The patches of 0.6.0 sent nothing on a real FM-1: they read two USB registers that the chip
 only lets you write. That was not visible in the emulator. The new ones are told where each firmware keeps its USB packets, and KMEN's has shown its screen on
 a real FM-1. Every one of the 567 passed the same test in an emulator: the picture is right, and without a viewer the firmware looks and sounds as before. Some firmwares
 never sound or look the same twice (Tonitor, Hexagon-78, MemCard): their patched version was played 143 times, on slightly different clocks and with the keys
 pressed a few milliseconds later each time, and each time it had to sound and look like something the original does too. Together with the firmwares that send their screen as they are, that is nine of ten installations counted on The Firmware Hub.
-22 of them lose some of the MIDI notes they send while you watch the screen, 5 fill their picture in as you change pages. Crate says so before it installs one.
+While you watch, the FM-1 waits for each picture to be taken: 113 firmwares that redraw their screen all the time are then slower on the FM-1's own display.
+22 lose some of the MIDI notes they send while you watch, 5 fill their picture in as you change pages, and 11 can sound different, louder or softer, HADAL-1, ALTER, David's choirs and PING OS-1 among them. Crate says so before it installs one.
+All of that was measured in the emulator. The list of tested patches is read online, so it can grow without a new version of Crate.
 A patch of 0.6.0 is recognised on your FM-1, and Crate offers the new one.
 
 **Live screen is a switch on the install screen.** Under *Add to …*, on or off before you install. An update starts with the switch as you had it. *My FM-1* always

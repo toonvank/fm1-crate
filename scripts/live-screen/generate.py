@@ -4,7 +4,8 @@
 Usage: generate.py catalog.json passed.json live.bin [refused.json]
 refused.json: {original SHA-256: why it did not pass}, a word that ScreenPatch.kt has the sentence for. Crate then says so at once, instead of trying again.
 passed.json: {original SHA-256: [the tested package's SHA-256, recipe, letters]}, from update.py. A recipe has places, no code (ScreenRecipe.parse in
-ScreenBuild.kt). Letters: m, sends fewer MIDI notes of its own while watched; p, its picture comes in parts. Crate tells both before it patches.
+ScreenBuild.kt). Letters: m, sends fewer MIDI notes of its own while watched; p, its picture comes in parts; h, watched it is held up (its own display
+gets slower); s, watched it can sound different (lab/watched.py). Crate tells them before it patches.
 Releases from earlier lists stay as "x": no longer offered, but an FM-1 may still have one of them, and Crate knows it by its hash. "0": the same, made
 with the sender of Crate 0.6.0 and before, which never sent anything on an FM-1.
 No firmware downloads, package patching or device access here.

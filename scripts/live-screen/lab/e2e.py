@@ -47,22 +47,24 @@ def same(a, b):
     return round(max(sum(a[i:i + 2] == b[i:i + 2] for i in range(0, 115200, 8)) / 14400 for a, b in zip(a, b)), 4)
 
 
-def one(sha, control=False, late=0):
+def one(sha, control=False, late=0, env=None):
     """control: the original in the patched one's place, all the same steps. What comes out different then too is not the patch's.
-    late: the hands begin so many ms later. A firmware whose sound depends on the moment shows that here, with no patch involved."""
+    late: the hands begin so many ms later. A firmware whose sound depends on the moment shows that here, with no patch involved.
+    env: for the emulator. It takes one packet a millisecond from the FM-1, a poor port; FM1_IN_PER_MS=12 is an idle one."""
     original, patched = R / f'fw/{sha}.fwsc', R / f'live7/{sha[:12]}.fwsc'
     if control:
         patched = original
     r = {'sha': sha[:12]}
     t = time.time()
-    u = Fm1(OTHER if sha[:12] == BASE.name[:12] else BASE)
+    u = Fm1(OTHER if sha[:12] == BASE.name[:12] else BASE, env=env)
     try:
         r['at'] = 'start'
         u.run(2500)
         r['at'] = 'install'
         r['id'] = u.install(patched.read_bytes())
         r['at'] = 'flash'
-        f = R / f"tmp/w/{sha[:12]}{'c' * control}{late or ''}.nor"
+        tag = sha[:12] + 'c' * control + str(late or '') + 'f' * bool(env)
+        f = R / f'tmp/w/{tag}.nor'
         u.cmd(f'f {f}')
         flash = f.read_bytes()
         f.unlink()
@@ -73,7 +75,7 @@ def one(sha, control=False, late=0):
         r['at'] = 'live'
         u.run(1500 + late)
         u.take()
-        seen, loud = look(u, sha[:12] + 'c' * control + str(late or ''))
+        seen, loud = look(u, tag)
         for i in range(10):
             poke(u, i)
             u.run(100)
@@ -90,7 +92,7 @@ def one(sha, control=False, late=0):
         r['back'] = u.install(original.read_bytes())
         u.run(1500)
         u.take()
-        first, was = look(u, sha[:12] + 'c' * control + str(late or ''))
+        first, was = look(u, tag)
         r['same'], r['loud'] = same(seen, first), [was, loud]
         for i in range(8):
             u.send(ASK)

@@ -8,13 +8,16 @@
 
   it came through, but the flash is   -> the original in the patched one's place, all the same steps (e2e.one with control): a firmware that
   not the package, the display is        writes into its own image, starts playing by what it saved, or draws something else each time does
-  not the original's, or it is louder    that without a patch too
-  or softer
+  not the original's, or it is louder    that without a patch too. If one such run does not show it: seven more with the hands 1 to 21 ms later
+  or softer                              (VESPER is one of two loudnesses depending on the millisecond). If none of those is like the patched
+                                         run: both once more on an idle port. e2e.py's emulator takes one packet a millisecond, a poor port,
+                                         and a firmware that paints without pause is held up by its viewer there (h1: it loses knob turns).
 
   python3 -I why.py WORKERS            reads tmp/e2e7.raw, writes tmp/e2e-why.raw, and says which ones are left: those are the patch's.
 """
 import hashlib
 import json
+import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -58,19 +61,45 @@ def odd(r):
     return (['flash'] * (r['written'][0] != r['written'][1]) + ['display'] * (r['same'] < .9) + ['loudness'] * (apart(*r['loud']) > .15))
 
 
+LATE = (1, 2, 3, 5, 8, 13, 21)
+FAST = {**os.environ, 'FM1_IN_PER_MS': '12'}
+
+
+def unlike(r, originals):
+    """What a run of the patched one has that no run of the original has: blocks of its own flash written over, a display that is not the one
+    it had before, a loudness (first unwatched, then of the original put back) more than 15% from the nearest."""
+    over = lambda x: x['written'][1] - x['written'][0]
+    return (['flash'] * (over(r) > 1.25 * max(map(over, originals)))
+            + ['display'] * (r['same'] < .9 and r['same'] < min(c['same'] for c in originals) - .1)
+            + ['loudness'] * any(min(apart(r['loud'][k], c['loud'][k]) for c in originals) > .15 for k in (0, 1)))
+
+
 def one(job):
     r, sha = job
     h = r['sha']
     if odd(r) and r.get('msgs'):
-        c = whole(sha, control=True)
-        out = {'sha': h, 'was': ', '.join(odd(r)), 'patched': [r['written'], r['same'], r['loud']], 'original': [c.get('written'), c.get('same'), c.get('loud')]}
-        if c.get('at') != 'done':
-            out['error'] = c.get('error') or c.get('at')
-        else:
-            # the original does it as much: as many blocks of its own written over, a display as different, and as much louder or softer
-            out['patch'] = ('flash' in odd(r) and c['written'][1] - c['written'][0] < (r['written'][1] - r['written'][0]) * .8
-                            or 'display' in odd(r) and c['same'] > max(.9, r['same'] + .15)
-                            or 'loudness' in odd(r) and apart(*c['loud']) < apart(*r['loud']) / 2 and apart(*c['loud']) <= .15)
+        out = {'sha': h, 'v': 2, 'was': ', '.join(odd(r)), 'patched': [r['written'], r['same'], r['loud']]}
+        originals = []
+        for late in (0,) + LATE:
+            c = whole(sha, control=True, late=late)
+            if c.get('at') != 'done':
+                out['error'] = c.get('error') or c.get('at')
+                break
+            originals.append(c)
+            if not unlike(r, originals):
+                break
+        if 'error' not in out:
+            out['originals'] = [[c['written'], c['same'], c['loud']] for c in originals]
+            out['unlike'] = unlike(r, originals)
+            out['patch'] = bool(out['unlike'])
+            if out['patch']:
+                a, b = whole(sha, env=FAST), whole(sha, control=True, env=FAST)
+                if a.get('at') == 'done' and b.get('at') == 'done':
+                    out['idle port'] = [[a['written'], a['same'], a['loud']], [b['written'], b['same'], b['loud']]]
+                    if not unlike(a, [b]):
+                        out['patch'], out['port'] = False, True
+                else:
+                    out['error'] = 'on an idle port: ' + str(a.get('error') or b.get('error') or a.get('at'))
         with OUT.open('a') as f:
             f.write(json.dumps(out) + '\n')
         return out
@@ -135,15 +164,18 @@ def main():
         except ValueError:
             pass
     full = {s[:12]: s for s in json.load(open(R / 'tmp/passed7.json'))}
-    done = {json.loads(x)['sha'] for x in OUT.read_text().splitlines()} if OUT.exists() else set()
+    was = [json.loads(x) for x in OUT.read_text().splitlines()] if OUT.exists() else []
+    done = {o['sha'] for o in was if o.get('patch') is False or o.get('v') == 2}
     bad = [r for r in rows if r['sha'] in full and (r.get('error') or r.get('at') != 'done' or r.get('silent', 0) > 0 or r.get('msgs', 1) == 0 or odd(r))]
     with ThreadPoolExecutor(int(sys.argv[1])) as p:
         list(p.map(one, [(r, full[r['sha']]) for r in bad if r['sha'] not in done]))
-    out = [json.loads(x) for x in OUT.read_text().splitlines()] if OUT.exists() else []
-    left = [o for o in out if o.get('patch') is not False]
+    out = {o['sha']: o for o in (json.loads(x) for x in OUT.read_text().splitlines())} if OUT.exists() else {}      # (the last word on each)
+    left = [o for o in out.values() if o.get('patch') is not False]
+    port = [o['sha'] for o in out.values() if o.get('port')]
     print(len(rows), 'installed;', len(bad), 'not clean;', len(left), 'of those not explained by the original doing the same or by tamer keys:')
     for o in left:
         print(' ', o)
+    print(len(port), 'differ only on a poor port, where their viewer holds them up:', ' '.join(port))
 
 
 if __name__ == '__main__':

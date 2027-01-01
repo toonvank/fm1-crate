@@ -13,6 +13,12 @@ class ScreenPatch internal constructor(
     val losesMidi: Boolean = false,
     /** It repaints only what changes: parts of the picture come when a page is changed. */
     val inParts: Boolean = false,
+    /** It paints without pause, and the sender waits for the computer to take each packet: watched, it makes less than 70% of its transfers to its own display. */
+    val held: Boolean = false,
+    /** Watched, its loudness is like no run of the original: it does part of its sound between two pictures. */
+    val soundChanges: Boolean = false,
+    /** The list has a letter for it that this version does not know. */
+    val more: Boolean = false,
     /** False: made with a sender that worked in the emulator but never on an FM-1 (up to Crate 0.6.0: it read registers that are write-only). */
     val sends: Boolean = true,
     /** Worked out and tested on this machine ([makeScreenPatch]), not on the list: nobody else saw it. */
@@ -22,7 +28,10 @@ class ScreenPatch internal constructor(
     override val kind get() = PatchKind.LIVE_SCREEN
     override val cautions get() = listOfNotNull("While you watch, some notes it sends over MIDI can get lost.".takeIf { losesMidi },
         "It repaints only what changes, so the picture fills up as you change pages.".takeIf { inParts },
-        "Crate worked this live screen out just now and tested it in its emulator on this device only. Nobody else has checked it.".takeIf { here })
+        "It redraws its screen all the time, and waits for each picture to be sent: while you watch, the FM-1's own display can be slower.".takeIf { held },
+        "While you watch, it can sound different, louder or softer: sending the pictures takes time it makes part of its sound in. Stop mirroring and it is as before.".takeIf { soundChanges },
+        "The list says more about this one than this version of Crate can tell you. Update Crate to read it.".takeIf { more },
+        "Crate worked this live screen out just now and tested it in its emulator on this device only. Nobody else has checked it, and how it sounds while you watch was not compared.".takeIf { here })
     /** As it is kept. */
     internal val kept get() = line
 
@@ -42,15 +51,20 @@ class ScreenPatch internal constructor(
     internal fun known() = if (offered) ScreenPatch(entryId, version, product, original, result, null, sends = sends, here = here) else this
 
     internal companion object {
-        /** A line of [screenPatchTable]: id, version, USB code, both hashes, then the recipe and its letters, or "x" for one that is only recognised, "0" if it never worked. */
+        /**
+         * A line of [screenPatchTable]: id, version, USB code, both hashes, then the recipe and its letters, or "x" for one that is only recognised, "0" if it never worked.
+         * Letters: m, it loses MIDI notes of its own while watched; p, its picture comes in parts; h, watched it is held up; s, watched it can sound different.
+         */
         fun parse(line: String, here: Boolean = false): ScreenPatch {
             val f = line.split(' ')
             val hash = Regex("[0-9a-f]{64}")
             require(f.size >= 6 && hash.matches(f[3]) && hash.matches(f[4]) && f[3] != f[4] && Regex("FM-1_[0-9]+").matches(f[2])) { line }
             if (f.size == 6 && (f[5] == "x" || f[5] == "0")) return ScreenPatch(f[0], f[1], f[2], f[3], f[4], null, sends = f[5] == "x")
             val letters = f.getOrElse(9) { "" }
-            require(f.size in 9..10 && letters.all { it in "mp" }) { line }
-            return ScreenPatch(f[0], f[1], f[2], f[3], f[4], ScreenRecipe.parse(f[5], f[6], f[7], f[8]), losesMidi = 'm' in letters, inParts = 'p' in letters, here = here, line = line)
+            // (a letter this version does not know is no reason to drop the line, or the whole list with it: a later list may say more)
+            require(f.size in 9..10 && letters.all { it in 'a'..'z' }) { line }
+            return ScreenPatch(f[0], f[1], f[2], f[3], f[4], ScreenRecipe.parse(f[5], f[6], f[7], f[8]), losesMidi = 'm' in letters, inParts = 'p' in letters,
+                held = 'h' in letters, soundChanges = 's' in letters, more = letters.any { it !in "mphs" }, here = here, line = line)
         }
     }
 }

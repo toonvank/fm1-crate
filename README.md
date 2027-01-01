@@ -80,8 +80,8 @@ A firmware that does not send its screen can get that from Crate while it is ins
 An update of the firmware starts with the switch as you had it. **My FM-1** says whether the firmware on your FM-1 can get one, and has an **Add live screen** button.
 
 - **567 firmwares have a tested patch,** **KMEN** and **NACHTFAHRT** among them. Each release was played in an emulator next to the original: the picture is
-  right, and without a viewer it looks and sounds as before. While you watch, 22 of them lose some of the MIDI notes they send themselves, and 5 fill their picture
-  in as you change pages. Crate says so before it installs one. **Discover → Filters → Live screen patch available** lists them. Six more have a tested
+  right, and without a viewer it looks and sounds as before. While you watch, 113 of them redraw more slowly on the FM-1 itself, 22 lose some of the MIDI notes they send themselves, 5 fill
+  their picture in as you change pages, and 11 can sound different, louder or softer, HADAL-1, ALTER, David's choirs and PING OS-1 among them. Crate says so before it installs one. **Discover → Filters → Live screen patch available** lists them. Six more have a tested
   patch for when you pick their file yourself: firmwares with their own installer page, Melodee among them.
 - **Any other firmware: Try it.** A file of your own or a release from today has no patch on the list. **Try it** on the install screen works out
   where the live screen goes and plays the patched firmware next to the original in Crate's emulator, on your own phone or computer. That takes about half a
@@ -93,6 +93,10 @@ An update of the firmware starts with the switch as you had it. **My FM-1** says
 
 The patch belongs to one exact release, so after an update of a firmware it has to be checked again. Turn a knob or change pages if part of the picture is
 missing: the patch sends what the FM-1 redraws. If **Show live screen** gets no picture and Crate knows which release is on your FM-1, it offers the patch there too.
+
+While you watch, the FM-1 waits for your phone or computer to take each picture. A firmware that redraws its screen all the time, h1 and KMEN for two, is
+slower on its own display for as long as the viewer is open. Close the viewer and it is as before. This was measured in the emulator, as was how each one
+sounds while watched: nobody has compared either on a real FM-1 yet.
 
 **Back up your sounds and songs first.** This replaces the firmware and may erase your work. Keep the FM-1 powered and connected throughout.
 Crate adds the patch itself: the firmware's maker did not make or check it. Only the very bytes that were tested are installed. The FM-1 reports a product

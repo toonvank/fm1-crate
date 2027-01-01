@@ -91,6 +91,18 @@ Never send remote-control messages. Check identity and use `Installer.inspect` t
   code and loader, its screen asked for, the original put back. Then `lab/why.py WORKERS` for the ones that did not come out clean: it repeats the
   step with the original, or asks longer with more keys, and says which are left. Those are the patch's. Of the first 293, 11 were not clean and
   none was left: four firmwares do the same without a patch, six paint only on keys the first run does not press, one never repaints.
+  On 1 January 2027, 584 of 588 went the whole way, and the other four stop at the same step with the original. 103 were not clean, nearly all of them louder, softer or with another display than the original
+  while watched; 71 are explained. `why.py` now plays the original at eight other moments and then both on an idle port: the four it redid
+  were the original's own doing (X0X-RMX) or the poor port's (h1, Tonitor, Pocket GammaWave). 32 were not redone when the work stopped;
+  `why.py 4` goes on there. `e2e.py`'s emulator takes one USB packet a millisecond (`FM1_IN_PER_MS`), a poor port; the first look takes 12.
+- **While watched** (`lab/watched.py`, by itself after an update: `update.py` does not run it). The sender waits for the computer to take
+  each packet (`live.c`, `flush`), so a firmware that paints all the time is held up for as long as a viewer asks. `tools/held` plays the
+  original and the patched one for 8 s two ways while asked, and counts transfers to its own display and loudness. The emulator repeats
+  itself exactly, so one run of the original says nothing: many firmwares are one of several sounds depending on the moment (ARTIHIVE is
+  918 on 40 clocks and 355 on 9). Compare with the original on other clocks (`CLOCKS=N`), 12 and then 48 more. Letters: `h`, under 70% of
+  its transfers; `s`, loudness like no run of the original. Crate knows both, and a letter it does not know is told, not refused.
+  Two viewers that step back were tried and are not in Crate, with why: `held`'s `PACE` and `probe/src/bin/gentle.rs`.
+  None of this was heard on a real FM-1.
   A firmware that keeps code beyond its image (JIANT FM: files its own loader writes) boots without it from a package: `FLASH_FROM=file.nor`
   gives the lab's tools the flash of a real install.
 - **Try it** (`ScreenLab`): for a firmware that is not on the list, `emu/src/screen.rs` does the same on the device: `recipe`, then
