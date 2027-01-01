@@ -1,0 +1,1 @@
+New: pull Discover down to get today's list of firmwares without closing the app. Crate reads the hub's list once a day, as the hub asks of apps. Before a day is over it tells you how old its list is and when the next one comes.

@@ -45,6 +45,11 @@ class CatalogTest {
         t += 30 * 3600 * 1000L; online = false
         repo.pull().let { assertFalse(it.fetched); assertTrue("could not be reached" in it.said && "30 hours ago" in it.said, it.said); assertTrue(it.catalog.entries.isNotEmpty()) }
         assertFails { CatalogRepository(File.createTempFile("cat3", ".json").also { it.delete() }, fetch = { error("offline") }).pull() }
+        // The clock was set back: the list is "from the future", which says nothing about its age. It is read again.
+        online = true; t -= 90 * 3600 * 1000L
+        repo.pull().let { assertTrue(it.fetched, it.said) }; assertEquals(3, fetches)
+        t -= 5 * 3600 * 1000L; online = false
+        repo.pull().let { assertFalse(it.fetched); assertTrue("could not be reached" in it.said && "ago" !in it.said, it.said) }
     }
 
     @Test fun offlineFallsBackToCache() {

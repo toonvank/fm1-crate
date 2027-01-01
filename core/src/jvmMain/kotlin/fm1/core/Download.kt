@@ -16,7 +16,8 @@ class CatalogRepository(
     private fun kept(f: File) = runCatching { f.readText() }.getOrNull()
     fun cached(): Catalog? = runCatching { useScreenPatches(kept(patchesFile)); CatalogParser.parse(cacheFile.readText()).withScreens(kept(screensFile)) }.getOrNull()
     fun cacheAgeMs(): Long? = if (cacheFile.exists()) now() - cacheFile.lastModified() else null
-    fun mayRefresh(): Boolean = cacheAgeMs()?.let { it >= minAgeMs } ?: true
+    /** (A list from the future is one from before the clock was set back: nobody knows how old it is, so it counts as old.) */
+    fun mayRefresh(): Boolean = cacheAgeMs()?.let { it !in 0 until minAgeMs } ?: true
 
     /** Returns the cache while it is fresh enough; otherwise fetches. Offline with a cache falls back to it. */
     fun load(): Catalog {
@@ -47,7 +48,8 @@ class CatalogRepository(
         val c = load()
         val age = cacheAgeMs() ?: 0
         return when {
-            before == null || age < before -> Pulled(c, true, "This is the hub's list of this moment.")
+            before == null || age < before || before < 0 && age >= 0 -> Pulled(c, true, "This is the hub's list of this moment.")
+            age < 0 -> Pulled(c, false, "The hub could not be reached. This is the list Crate had.")
             age < minAgeMs -> Pulled(c, false, "This list was read ${span(age)} ago. The hub lets apps read it once a day: the next one is in ${span(minAgeMs - age, true)}.")
             else -> Pulled(c, false, "The hub could not be reached. This list was read ${span(age)} ago.")
         }
