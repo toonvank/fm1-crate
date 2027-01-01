@@ -14,7 +14,7 @@
       }
     },
     "address": "https://toonvank.github.io/fm1-crate/fdroid/repo",
-    "timestamp": 1798776689000,
+    "timestamp": 1798807824000,
     "categories": {
       "Connectivity": {
         "name": {
@@ -31,14 +31,14 @@
   "packages": {
     "com.toonvank.crate": {
       "metadata": {
-        "added": 1798776687000,
+        "added": 1798807822000,
         "categories": [
           "Multimedia",
           "Connectivity"
         ],
         "changelog": "https://github.com/toonvank/fm1-crate/blob/main/CHANGELOG.md",
         "issueTracker": "https://github.com/toonvank/fm1-crate/issues",
-        "lastUpdated": 1798776688000,
+        "lastUpdated": 1798807823000,
         "license": "GPL-3.0-only",
         "sourceCode": "https://github.com/toonvank/fm1-crate",
         "screenshots": {
@@ -107,8 +107,65 @@
         "preferredSigner": "9b29ec3be89719d613f961309f372a5635c8e3876c0f9569ece4e405d2f1c3c2"
       },
       "versions": {
+        "06c7a27602104f1ecf1953ec6a09b104b6f231e357ee888c7eaea65d7a9ee94a": {
+          "added": 1798807823000,
+          "file": {
+            "name": "/fm1-crate-0.6.2.apk",
+            "sha256": "06c7a27602104f1ecf1953ec6a09b104b6f231e357ee888c7eaea65d7a9ee94a",
+            "size": 10881783
+          },
+          "manifest": {
+            "nativecode": [
+              "arm64-v8a",
+              "x86_64"
+            ],
+            "versionName": "0.6.2",
+            "versionCode": 21,
+            "usesSdk": {
+              "minSdkVersion": 26,
+              "targetSdkVersion": 36
+            },
+            "signer": {
+              "sha256": [
+                "9b29ec3be89719d613f961309f372a5635c8e3876c0f9569ece4e405d2f1c3c2"
+              ]
+            },
+            "usesPermission": [
+              {
+                "name": "android.permission.INTERNET"
+              },
+              {
+                "name": "android.permission.ACCESS_NETWORK_STATE"
+              },
+              {
+                "name": "android.permission.WAKE_LOCK"
+              },
+              {
+                "name": "android.permission.FOREGROUND_SERVICE"
+              },
+              {
+                "name": "android.permission.FOREGROUND_SERVICE_SPECIAL_USE"
+              },
+              {
+                "name": "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
+              },
+              {
+                "name": "android.permission.POST_NOTIFICATIONS"
+              },
+              {
+                "name": "android.permission.RECORD_AUDIO"
+              },
+              {
+                "name": "android.permission.RECEIVE_BOOT_COMPLETED"
+              },
+              {
+                "name": "com.toonvank.crate.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+              }
+            ]
+          }
+        },
         "c438479ba0a6d4886780b0dc631b640bc30b7ff448a8529b141577ab976c471f": {
-          "added": 1798776688000,
+          "added": 1798807823000,
           "file": {
             "name": "/fm1-crate-0.6.1.apk",
             "sha256": "c438479ba0a6d4886780b0dc631b640bc30b7ff448a8529b141577ab976c471f",
@@ -165,7 +222,7 @@
           }
         },
         "ba2ca7deec3981218dbf65f5a6dfb3f76a1f1973d888a9455e7b46db0c03e0bf": {
-          "added": 1798776688000,
+          "added": 1798807823000,
           "file": {
             "name": "/fm1-crate-0.6.0.apk",
             "sha256": "ba2ca7deec3981218dbf65f5a6dfb3f76a1f1973d888a9455e7b46db0c03e0bf",
@@ -222,7 +279,7 @@
           }
         },
         "9e65e1a4988752b172613514ea343ca17bc13f885197958c559ad6ca17cc78c8": {
-          "added": 1798776688000,
+          "added": 1798807823000,
           "file": {
             "name": "/fm1-crate-0.5.0.apk",
             "sha256": "9e65e1a4988752b172613514ea343ca17bc13f885197958c559ad6ca17cc78c8",
@@ -276,7 +333,7 @@
           }
         },
         "e4f0a641260dfe148c3e7e735464ca00813c9c22c14c118ccbd413c4361add10": {
-          "added": 1798776688000,
+          "added": 1798807822000,
           "file": {
             "name": "/fm1-crate-0.4.0.apk",
             "sha256": "e4f0a641260dfe148c3e7e735464ca00813c9c22c14c118ccbd413c4361add10",
@@ -330,7 +387,7 @@
           }
         },
         "bf8f8ee3a43dd72eec767b36b7bcb62eeb8602ecedc036ffb0ffc1fc849a1557": {
-          "added": 1798776688000,
+          "added": 1798807822000,
           "file": {
             "name": "/fm1-crate-0.3.0.apk",
             "sha256": "bf8f8ee3a43dd72eec767b36b7bcb62eeb8602ecedc036ffb0ffc1fc849a1557",
@@ -384,7 +441,7 @@
           }
         },
         "4f1ae40d5d1193651786bcc8ec463edac4cc9aad2f95cb2dce2ca870dcabfff2": {
-          "added": 1798776687000,
+          "added": 1798807822000,
           "file": {
             "name": "/fm1-crate-0.2.0.apk",
             "sha256": "4f1ae40d5d1193651786bcc8ec463edac4cc9aad2f95cb2dce2ca870dcabfff2",
@@ -435,7 +492,7 @@
           }
         },
         "fff5c4044ed745b5a2e9cc004fa042b2fef6a54fe8ba032f954be4c48f4ef4cc": {
-          "added": 1798776687000,
+          "added": 1798807822000,
           "file": {
             "name": "/fm1-crate-0.1.0.apk",
             "sha256": "fff5c4044ed745b5a2e9cc004fa042b2fef6a54fe8ba032f954be4c48f4ef4cc",
