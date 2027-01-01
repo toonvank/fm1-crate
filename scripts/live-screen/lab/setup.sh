@@ -27,7 +27,7 @@ for pair in fm1-emu:emu.patch fm1-emu-trace:emu-trace.patch; do
 done
 
 # (copied, not built in place: the emulator's path is beside them)
-tools="addr cable livetest loud vary"
+tools="addr cable held livetest loud vary"
 for crate in probe sites; do
     mkdir -p "$lab/$crate"
     cp -r "$here/$crate/." "$lab/$crate/"
