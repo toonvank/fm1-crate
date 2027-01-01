@@ -16,6 +16,9 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +46,9 @@ fun DiscoverScreen(vm: CrateViewModel, grid: LazyGridState) {
     val gems = remember(vm.catalog, vm.lib) { Sort.GEMS.apply(all).filter { !vm.lib.mark(it.id).tried }.take(12) }
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
+    val pull = rememberPullToRefreshState()
+    PullToRefreshBox(vm.refreshing, vm::pullCatalog, Modifier.fillMaxSize(), pull,
+        indicator = { PullToRefreshDefaults.Indicator(pull, vm.refreshing, Modifier.align(Alignment.TopCenter).padding(top = top)) }) {
     LazyVerticalGrid(
         GridCells.Adaptive(156.dp), Modifier.fillMaxSize(), grid, PaddingValues(16.dp, top + 8.dp, 16.dp, 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -108,6 +114,7 @@ fun DiscoverScreen(vm: CrateViewModel, grid: LazyGridState) {
         item(span = full, key = "credit") {
             TextButton({ c.web(HUB_URL) }) { Text("Firmware list: The Firmware Hub – thefirmwarehub.com (CC BY 4.0)", style = MaterialTheme.typography.labelSmall) }
         }
+    }
     }
     if (tune) FilterSheet(vm) { tune = false }
 }

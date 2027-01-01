@@ -1,5 +1,11 @@
 # Changelog
 
+## Next
+
+**Pull Discover down for today's list (Android).** Crate read the hub's list only when it started, so an app that stayed open showed the Trending and
+New on the hub of days ago. Pull the page down: when the last reading is a day old, Crate reads the list again. The hub asks apps to read it at most
+once a day, so before that Crate says how old its list is and when the next one comes. In a browser, reloading the page reads it again once a day has passed.
+
 ## 0.6.1 (1 January 2027)
 
 **A live screen that works on a real FM-1, for 567 firmwares.** The patches of 0.6.0 sent nothing on a real FM-1: they read two USB registers that the chip

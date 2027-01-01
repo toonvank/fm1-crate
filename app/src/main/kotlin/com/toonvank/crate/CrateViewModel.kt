@@ -71,6 +71,19 @@ class CrateViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Discover was pulled down: today's list when the hub may be asked again, else what is kept and how old it is. */
+    var refreshing by mutableStateOf(false); private set
+    fun pullCatalog() {
+        if (refreshing) return
+        refreshing = true
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { runCatching { repo.pull().let { it.said to repo.screens(it.catalog) } } }
+                .onSuccess { (said, list) -> catalog = list; catalogError = null; message = said }
+                .onFailure { message = "The firmware list could not be loaded. Check your connection." }
+            refreshing = false
+        }
+    }
+
     var filter by mutableStateOf(Filter())
     var sort by mutableStateOf(Sort.parse(prefs.getString("sort", null))); private set
     fun sortBy(s: Sort) { sort = s; prefs.edit().putString("sort", s.name).apply() }

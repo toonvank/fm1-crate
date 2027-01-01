@@ -30,6 +30,29 @@ class CatalogRepository(
         } catch (e: Exception) { cached() ?: throw e }
     }
 
+    /** What pulling the list down got, and what to say about it. */
+    class Pulled(val catalog: Catalog, val fetched: Boolean, val said: String)
+
+    /**
+     * The list for someone who asks for it now. The hub lets apps read it once a day: before that it is what is kept, and [Pulled.said] tells how old
+     * that is and when the next one comes.
+     */
+    fun pull(): Pulled {
+        fun span(ms: Long, up: Boolean = false): String {
+            val m = maxOf(1, (ms + if (up) 59_999 else 0) / 60_000)
+            val h = (m + if (up) 59 else 0) / 60
+            return if (m < 60) "$m minute${if (m == 1L) "" else "s"}" else "$h hour${if (h == 1L) "" else "s"}"
+        }
+        val before = cacheAgeMs()
+        val c = load()
+        val age = cacheAgeMs() ?: 0
+        return when {
+            before == null || age < before -> Pulled(c, true, "This is the hub's list of this moment.")
+            age < minAgeMs -> Pulled(c, false, "This list was read ${span(age)} ago. The hub lets apps read it once a day: the next one is in ${span(minAgeMs - age, true)}.")
+            else -> Pulled(c, false, "The hub could not be reached. This list was read ${span(age)} ago.")
+        }
+    }
+
     /** [c] with today's lists of live screens and of patches for them. They are extras: without them, what was known before stays. */
     fun screens(c: Catalog): Catalog {
         for ((f, url) in listOf(screensFile to SCREENS_URL, patchesFile to PATCHES_URL)) if (!f.exists() || now() - f.lastModified() >= minAgeMs) runCatching {

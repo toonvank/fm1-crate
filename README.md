@@ -158,7 +158,8 @@ For F-Droid, Crate has [its own repository](https://toonvank.github.io/fm1-crate
 - **See your FM-1's screen live**, as large as you like, with [the firmwares that send it](#your-fm-1-on-a-big-monitor).
 - **Record your FM-1.** The tape deck on *My FM-1* takes the sound the synth sends over USB, in stereo. On Android you then cut it in the studio.
 - **Find something new.** Trending, recently updated, new on the hub, hot this week, hidden gems, busy makers. Filter by kind, live screen, editor, video,
-  ambient, generative, not tried yet and more, and save your own combinations.
+  ambient, generative, not tried yet and more, and save your own combinations. Crate reads the hub's list once a day, as the hub asks of apps.
+  On Android, pull Discover down to get today's list without closing the app: it says how old the list is, and when the hub may be asked again.
 - **Dig.** Flip through firmwares you have not judged yet, like records in a crate.
 - **Wishlist.** Hold any firmware to keep it. Share your list as text. Share a hub link or someone's list *to* Crate and it lands on yours.
 - **Queue.** Line up what to try next and drag it into order. Queued firmwares download right away, so you can install them offline.

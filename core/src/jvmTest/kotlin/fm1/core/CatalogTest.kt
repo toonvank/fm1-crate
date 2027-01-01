@@ -27,6 +27,26 @@ class CatalogTest {
         t += 2 * 3600 * 1000L; repo.load(); assertEquals(2, fetches)
     }
 
+    @Test fun pullingDownAsksTheHubOnlyWhenADayIsOver() {
+        val f = File.createTempFile("cat", ".json").also { it.delete() }
+        var fetches = 0; var t = 1_000_000_000L; var online = true
+        val repo = CatalogRepository(f, fetch = { if (!online) error("offline"); fetches++; sample }, now = { t })
+        assertTrue(repo.pull().fetched); assertEquals(1, fetches)
+        t += 40_000L
+        repo.pull().let { assertFalse(it.fetched); assertTrue("1 minute ago" in it.said && "in 24 hours" in it.said, it.said) }
+        t += 3 * 3600 * 1000L
+        repo.pull().let { assertFalse(it.fetched); assertTrue("3 hours ago" in it.said && "in 21 hours" in it.said, it.said) }
+        t += 20 * 3600 * 1000L + 30 * 60_000L
+        repo.pull().let { assertFalse(it.fetched); assertTrue("23 hours ago" in it.said && "in 30 minutes" in it.said, it.said) }
+        assertEquals(1, fetches)
+        t += 3600 * 1000L
+        repo.pull().let { assertTrue(it.fetched); assertTrue(it.catalog.entries.isNotEmpty()) }; assertEquals(2, fetches)
+        // A day later without a connection: what is kept, and that it is old.
+        t += 30 * 3600 * 1000L; online = false
+        repo.pull().let { assertFalse(it.fetched); assertTrue("could not be reached" in it.said && "30 hours ago" in it.said, it.said); assertTrue(it.catalog.entries.isNotEmpty()) }
+        assertFails { CatalogRepository(File.createTempFile("cat3", ".json").also { it.delete() }, fetch = { error("offline") }).pull() }
+    }
+
     @Test fun offlineFallsBackToCache() {
         val f = File.createTempFile("cat", ".json").also { it.delete() }
         var t = 0L; var online = true
