@@ -23,6 +23,12 @@ mkdir -p "$FD/metadata/$ID" "$FD/repo" "$SITE/fdroid"
 cp "$W"/dl/*.apk "$FD/repo/"
 
 install -m 600 "$KEY/config.yml" "$KEY/keystore.p12" "$FD/"
+# Without apksigner fdroid takes every APK for unsigned. If the SDK of config.yml is gone, ANDROID_HOME says where one is (only in this copy).
+SDK=$(sed -n 's/^sdk_path: //p' "$FD/config.yml")
+if [ ! -d "$SDK/build-tools" ]; then
+    [ -d "${ANDROID_HOME:-}/build-tools" ] || { echo "No Android SDK at '$SDK'. Set ANDROID_HOME to one with build-tools."; exit 1; }
+    sed -i "s#^sdk_path: .*#sdk_path: $ANDROID_HOME#" "$FD/config.yml"
+fi
 cp docs/fdroid/$ID.yml "$FD/metadata/"
 cp -r fastlane/metadata/android/en-US "$FD/metadata/$ID/"
 cp fastlane/metadata/android/en-US/images/icon.png "$FD/icon.png"
