@@ -47,8 +47,11 @@ def same(a, b):
     return round(max(sum(a[i:i + 2] == b[i:i + 2] for i in range(0, 115200, 8)) / 14400 for a, b in zip(a, b)), 4)
 
 
-def one(sha):
+def one(sha, control=False):
+    """control: the original in the patched one's place, all the same steps. What comes out different then too is not the patch's."""
     original, patched = R / f'fw/{sha}.fwsc', R / f'live7/{sha[:12]}.fwsc'
+    if control:
+        patched = original
     r = {'sha': sha[:12]}
     t = time.time()
     u = Fm1(OTHER if sha[:12] == BASE.name[:12] else BASE)
@@ -58,7 +61,7 @@ def one(sha):
         r['at'] = 'install'
         r['id'] = u.install(patched.read_bytes())
         r['at'] = 'flash'
-        f = R / f'tmp/w/{sha[:12]}.nor'
+        f = R / f"tmp/w/{sha[:12]}{'c' * control}.nor"
         u.cmd(f'f {f}')
         flash = f.read_bytes()
         f.unlink()
@@ -69,7 +72,7 @@ def one(sha):
         r['at'] = 'live'
         u.run(1500)
         u.take()
-        seen, loud = look(u, sha[:12])
+        seen, loud = look(u, sha[:12] + 'c' * control)
         for i in range(10):
             poke(u, i)
             u.run(100)
@@ -86,7 +89,7 @@ def one(sha):
         r['back'] = u.install(original.read_bytes())
         u.run(1500)
         u.take()
-        first, was = look(u, sha[:12])
+        first, was = look(u, sha[:12] + 'c' * control)
         r['same'], r['loud'] = same(seen, first), [was, loud]
         for i in range(8):
             u.send(ASK)

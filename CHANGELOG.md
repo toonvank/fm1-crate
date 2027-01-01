@@ -2,9 +2,9 @@
 
 ## Next
 
-**A live screen that works on a real FM-1, for 555 firmwares.** The patches of 0.6.0 sent nothing on a real FM-1: they read two USB registers that the chip
+**A live screen that works on a real FM-1, for 567 firmwares.** The patches of 0.6.0 sent nothing on a real FM-1: they read two USB registers that the chip
 only lets you write. That was not visible in the emulator. The new ones are told where each firmware keeps its USB packets, and KMEN's has shown its screen on
-a real FM-1. Every one of the 555 passed the same test in an emulator: the picture is right, and without a viewer the firmware looks and sounds as before. Some firmwares
+a real FM-1. Every one of the 567 passed the same test in an emulator: the picture is right, and without a viewer the firmware looks and sounds as before. Some firmwares
 never sound or look the same twice (Tonitor, Hexagon-78, MemCard): their patched version was played 143 times, on slightly different clocks and with the keys
 pressed a few milliseconds later each time, and each time it had to sound and look like something the original does too. Together with the firmwares that send their screen as they are, that is nine of ten installations counted on The Firmware Hub.
 22 of them lose some of the MIDI notes they send while you watch the screen, 5 fill their picture in as you change pages. Crate says so before it installs one.
