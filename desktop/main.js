@@ -113,12 +113,19 @@ async function smoke() {
           w.onmessage = (e) => done(e.data.message); w.onerror = (e) => done('worker: ' + e.message); setTimeout(() => done('no answer'), 20000);
           w.postMessage({ type: 'boot', wasm: bytes, package: new ArrayBuffer(64), mhz: 120 });
         });
-        return { page: !!document.querySelector('.searchbar'), version: crateDesktop.version, touch, sync: (await crateDesktop.syncPath()) === null,
+        // What makes a live screen for a firmware nobody tried: the same.
+        const lab = await new Promise((done) => {
+          const w = new Worker('emu/lab.js', { type: 'module' });
+          w.onmessage = (e) => e.data.done && done(e.data.failed ? 'failed: ' + e.data.failed : e.data.ok + ' ' + e.data.text); w.onerror = (e) => done('worker: ' + e.message);
+          setTimeout(() => done('no answer'), 20000);
+          w.postMessage({ type: 'recipe', pkg: new Uint8Array(64), size: 1076, newChip: false });
+        });
+        return { page: !!document.querySelector('.searchbar'), version: crateDesktop.version, touch, lab, sync: (await crateDesktop.syncPath()) === null,
           emulator: WebAssembly.Module.exports(wasm).some((x) => x.name === 'fm1_boot_fwsc'), midi: !!(await navigator.requestMIDIAccess({ sysex: true }).catch(() => null)) };
       })()`);
       console.log('smoke test', JSON.stringify(got));
       // A build machine may have no MIDI at all; that is said, but is not a fault of the program.
-      app.exit(got.page && got.version === app.getVersion() && got.sync && got.emulator && /not a firmware/.test(got.touch) ? 0 : 1);
+      app.exit(got.page && got.version === app.getVersion() && got.sync && got.emulator && /not a firmware/.test(got.touch) && /^false /.test(got.lab) ? 0 : 1);
     } catch (e) { console.error(e); app.exit(1); }
   });
 }

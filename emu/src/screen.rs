@@ -14,7 +14,86 @@ impl Work {
     /// `ms` of `of` in a step that goes `from`..`to`.
     fn at(&self, from: u32, to: u32, ms: u64, of: u64) -> Result<(), String> {
         self.done.fetch_max(from + ((to - from) as u64 * ms.min(of) / of.max(1)) as u32, Ordering::Relaxed);
+        #[cfg(target_arch = "wasm32")]
+        web::tell(self.done.load(Ordering::Relaxed));
         if self.stop.load(Ordering::Relaxed) { Err("stopped".into()) } else { Ok(()) }
+    }
+}
+
+/// In a browser (emu/web) there is one thread and nobody can look at `Work` while it runs: what works at the same time elsewhere goes one after the
+/// other, and the page is told how far it is.
+#[cfg(target_arch = "wasm32")]
+pub mod web {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    #[link(wasm_import_module = "env")]
+    extern "C" { fn lab_at(thousandths: u32); }
+    static FROM: AtomicU32 = AtomicU32::new(0);
+    static SPAN: AtomicU32 = AtomicU32::new(1000);
+    static TOLD: AtomicU32 = AtomicU32::new(u32::MAX);
+    /// What a `Work` says from now on is this part of the whole.
+    pub fn part(from: u32, to: u32) { FROM.store(from, Ordering::Relaxed); SPAN.store(to - from, Ordering::Relaxed); }
+    pub fn tell(done: u32) {
+        let v = FROM.load(Ordering::Relaxed) + done.min(1000) * SPAN.load(Ordering::Relaxed) / 1000;
+        if TOLD.swap(v, Ordering::Relaxed) != v { unsafe { lab_at(v) } }
+    }
+
+    // ---- `check` in three workers, as its three threads elsewhere: a piece each, then `judged` with what they found.
+    use super::{alone, asked_plain, judge, stops, watched, Alone, Part, Watched, Work};
+    /// This one does a single piece: it says how far that is.
+    pub(super) static PIECE: AtomicU32 = AtomicU32::new(0);
+    fn n(o: &mut Vec<u8>, v: u64) { o.extend(v.to_le_bytes()); }
+    fn bytes(o: &mut Vec<u8>, b: &[u8]) { n(o, b.len() as u64); o.extend(b); }
+    fn notes(o: &mut Vec<u8>, l: &[Vec<u8>]) { n(o, l.len() as u64); for m in l { bytes(o, m); } }
+    fn put(o: &mut Vec<u8>, a: &Alone) { n(o, a.starved); n(o, a.loud.to_bits()); n(o, a.fb.len() as u64); for c in &a.fb { o.extend(c.to_le_bytes()); } }
+    struct Read<'a>(&'a [u8]);
+    impl Read<'_> {
+        fn take(&mut self, len: usize) -> Result<&[u8], String> {
+            if self.0.len() < len { return Err("the emulator failed".into()); }
+            let (a, b) = self.0.split_at(len); self.0 = b; Ok(a)
+        }
+        fn n(&mut self) -> Result<u64, String> { Ok(u64::from_le_bytes(self.take(8)?.try_into().unwrap())) }
+        fn f(&mut self) -> Result<f64, String> { Ok(f64::from_bits(self.n()?)) }
+        fn bytes(&mut self) -> Result<Vec<u8>, String> { let l = self.n()? as usize; Ok(self.take(l)?.to_vec()) }
+        fn notes(&mut self) -> Result<Vec<Vec<u8>>, String> { (0..self.n()?).map(|_| self.bytes()).collect() }
+        fn alone(&mut self) -> Result<Alone, String> {
+            let (starved, loud, l) = (self.n()?, self.f()?, self.n()? as usize);
+            Ok(Alone { starved, loud, fb: self.take(2 * l)?.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect() })
+        }
+    }
+    /// Piece 0 and 2 play the original, 1 the patched one with and without a viewer. What it found, for `judged`.
+    pub fn piece(original: &[u8], patched: &[u8], new_chip: bool, which: usize) -> Result<Vec<u8>, String> {
+        PIECE.store(1, Ordering::Relaxed);
+        let (work, all) = (Work::default(), [const { AtomicU32::new(0) }; 3]);
+        let w = Part { w: &work, all: &all, me: which.min(2) };
+        let mut o = Vec::new();
+        match which {
+            0 => {
+                let (a, b) = (alone(original, new_chip, 240, &w, 0, 270)?, alone(original, new_chip, 238, &w, 270, 540)?);
+                let plain = asked_plain(original, new_chip, 240, &w, 540, 1000)?;
+                put(&mut o, &a); put(&mut o, &b); n(&mut o, plain.0); notes(&mut o, &plain.1);
+            }
+            1 => {
+                let (p, l) = alone(patched, new_chip, 240, &w, 0, 250).and_then(|p| Ok((p, watched(patched, new_chip, &w, 250, 1000)?))).map_err(stops)?;
+                put(&mut o, &p);
+                n(&mut o, l.starved); notes(&mut o, &l.notes);
+                for v in [l.usb as u64, l.transfers as u64, l.msgs as u64, l.bad as u64, l.exact.to_bits(), l.last.to_bits(), l.matches.to_bits(), l.more.to_bits(), l.after] { n(&mut o, v); }
+            }
+            _ => { put(&mut o, &alone(original, new_chip, 236, &w, 0, 500)?); put(&mut o, &alone(original, new_chip, 239, &w, 500, 1000)?); }
+        }
+        w.at(0, 1000, 1, 1)?;
+        Ok(o)
+    }
+    /// What `check` says, from its three pieces.
+    pub fn judged(original: &[u8], new_chip: bool, first: &[u8], second: &[u8], third: &[u8]) -> Result<String, String> {
+        PIECE.store(1, Ordering::Relaxed);
+        let (mut a, mut b, mut c) = (Read(first), Read(second), Read(third));
+        let (q0, q1) = (a.alone()?, a.alone()?);
+        let plain = (a.n()?, a.notes()?);
+        let p = b.alone()?;
+        let live = Watched { starved: b.n()?, notes: b.notes()?, usb: b.n()? != 0, transfers: b.n()? as u32, msgs: b.n()? as u32, bad: b.n()? as u32, exact: b.f()?, last: b.f()?, matches: b.f()?, more: b.f()?, after: b.n()? };
+        let q = [q0, q1, c.alone()?, c.alone()?];
+        let (work, all) = (Work::default(), [const { AtomicU32::new(0) }; 3]);
+        judge(original, new_chip, &q, &plain, &p, &live, &Part { w: &work, all: &all, me: 0 })
     }
 }
 
@@ -149,10 +228,23 @@ pub fn recipe(pkg: &[u8], new_chip: bool, size: usize, w: &Work) -> Result<Strin
     let x = &u.xip[..];
     let app = u.entry("app.bin").ok_or("it has no application")?;
     let (from, len) = (app.offset, app.size);
+    #[cfg(not(target_arch = "wasm32"))]
     let (seen, usb) = std::thread::scope(|s| {
         let usb = s.spawn(|| usb(pkg, new_chip, w));
         (watch(pkg, new_chip, w), usb.join().unwrap_or_else(|_| Err("the emulator failed".into())))
     });
+    // (each of the two counts to 400 by itself)
+    #[cfg(target_arch = "wasm32")]
+    let (seen, usb) = {
+        let (a, b) = (Work::default(), Work::default());
+        web::part(0, 500);
+        let usb = usb(pkg, new_chip, &a);
+        web::part(200, 700);
+        let seen = watch(pkg, new_chip, &b);
+        web::part(0, 1000);
+        w.at(0, 400, 1, 1)?;
+        (seen, usb)
+    };
     let ((mut unit, see), (rx, tx, four, fast)) = (seen?, usb?);
     if see.places.is_empty() { return Err("it paints in another way".into()); }
     let mut places = Vec::new();          // where the code runs less its place in the area, registers, how, from, start, to
@@ -292,8 +384,14 @@ impl Part<'_> {
     /// `n` of `of` in a step that goes `from`..`to`, in thousandths of this part.
     fn at(&self, from: u32, to: u32, n: u64, of: u64) -> Result<(), String> {
         self.all[self.me].fetch_max(from + ((to - from) as u64 * n.min(of) / of.max(1)) as u32, Ordering::Relaxed);
+        #[cfg(not(target_arch = "wasm32"))]
         let least = self.all.iter().map(|a| a.load(Ordering::Relaxed)).min().unwrap_or(0);
+        // (one after the other: the least stays 0 until the last one begins)
+        #[cfg(target_arch = "wasm32")]
+        let least = self.all.iter().map(|a| a.load(Ordering::Relaxed)).sum::<u32>() / 3;
         self.w.done.fetch_max(400 + least * 6 / 10, Ordering::Relaxed);
+        #[cfg(target_arch = "wasm32")]
+        web::tell(if web::PIECE.load(Ordering::Relaxed) != 0 { self.all[self.me].load(Ordering::Relaxed) } else { self.w.done.load(Ordering::Relaxed) });
         if self.w.stop.load(Ordering::Relaxed) { Err("stopped".into()) } else { Ok(()) }
     }
 }
@@ -395,9 +493,10 @@ fn watched(pkg: &[u8], new_chip: bool, w: &Part, from: u32, to: u32) -> Result<W
 /// Plays both, as every patch on Crate's list was tried (scripts/live-screen). "" or the letters of core's ScreenPatch: m, notes it sends get lost while
 /// somebody watches; p, the picture comes in parts. Err: why not.
 pub fn check(original: &[u8], patched: &[u8], new_chip: bool, w: &Work) -> Result<String, String> {
-    let bad = |e: String| if e == "stopped" { e } else { format!("with a live screen it stops ({e})") };
+    let bad = stops;
     let all = [const { AtomicU32::new(0) }; 3];
     let part = |me| Part { w, all: &all, me };
+    #[cfg(not(target_arch = "wasm32"))]
     let (q, plain, p, live) = std::thread::scope(|s| {
         // three at a time: the patched one takes longest, and has a thread to itself
         let first = s.spawn(|| -> Result<_, String> {
@@ -420,6 +519,28 @@ pub fn check(original: &[u8], patched: &[u8], new_chip: bool, w: &Work) -> Resul
         let ((a, b, plain), (c, d)) = (first?, third?);
         Ok::<_, String>(([a, b, c, d], plain, p, live))
     })?;
+    // The same, one after the other. The patched one first: what is wrong with it is what gets said above, whatever the others say.
+    #[cfg(target_arch = "wasm32")]
+    let (q, plain, p, live) = {
+        let w = part(1);
+        let (p, live) = alone(patched, new_chip, 240, &w, 0, 250).and_then(|p| Ok((p, watched(patched, new_chip, &w, 250, 1000)?))).map_err(bad)?;
+        let w = part(0);
+        let (a, b) = (alone(original, new_chip, 240, &w, 0, 270)?, alone(original, new_chip, 238, &w, 270, 540)?);
+        let plain = asked_plain(original, new_chip, 240, &w, 540, 1000)?;
+        w.at(0, 1000, 1, 1)?;
+        let w = part(2);
+        let (c, d) = (alone(original, new_chip, 236, &w, 0, 500)?, alone(original, new_chip, 239, &w, 500, 1000)?);
+        w.at(0, 1000, 1, 1)?;
+        ([a, b, c, d], plain, p, live)
+    };
+    judge(original, new_chip, &q, &plain, &p, &live, &part(0))
+}
+
+/// The patched one did not get through what the original gets through.
+fn stops(e: String) -> String { if e == "stopped" { e } else { format!("with a live screen it stops ({e})") } }
+
+/// `check`'s answer, from what the original did on four clocks (`q`) and with a viewer's requests (`plain`), and the patched one alone (`p`) and watched.
+fn judge(original: &[u8], new_chip: bool, q: &[Alone; 4], plain: &(u64, Vec<Vec<u8>>), p: &Alone, live: &Watched, again: &Part) -> Result<String, String> {
     if std::env::var_os("SCREEN_TALK").is_some() {
         eprintln!("starved {:?} {} live {} {} loud {:?} {} usb {} transfers {} msgs {} bad {} exact {} last {} match {} more {} after {}", q.iter().map(|c| c.starved).collect::<Vec<_>>(), p.starved, plain.0, live.starved,
             q.iter().map(|c| c.loud).collect::<Vec<_>>(), p.loud, live.usb, live.transfers, live.msgs, live.bad, live.exact, live.last, live.matches, live.more, live.after);
@@ -441,6 +562,6 @@ pub fn check(original: &[u8], patched: &[u8], new_chip: bool, w: &Work) -> Resul
     if live.bad > 0 || live.exact < 0.99 && !(live.last >= 0.99 && live.matches >= 0.98) { return Err("the picture would not be right".into()); }
     if live.after >= 1500 { return Err("it goes on sending after you stop watching".into()); }
     // Notes that the original sends the same on another clock, and with a viewer not: those get lost.
-    let lost = live.notes != plain.1 && asked_plain(original, new_chip, 238, &part(0), 0, 1000)?.1 == plain.1;
+    let lost = live.notes != plain.1 && asked_plain(original, new_chip, 238, again, 0, 1000)?.1 == plain.1;
     Ok(format!("{}{}", if lost { "m" } else { "" }, if live.more < 0.8 { "p" } else { "" }))
 }

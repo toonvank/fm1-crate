@@ -107,7 +107,7 @@ function answer(data) {
     const m = bits(data.slice(1,-1),7,8), b = m.slice(6,-1);
     if (m[2] === 17) {
         stats.checks++;
-        const reply = b[0] === 1 && identity === "FM-1_236" ? window.longCode : identity;
+        const reply = b[0] === 1 && window.longCode?.startsWith(identity) ? window.longCode : identity;
         receive(frame(17,[...new TextEncoder().encode(reply),0]));
     } else if (m[2] === 49) {
         stats.open.push(identity);

@@ -2,7 +2,7 @@
 # Build the web version, and with --push put it online at https://toonvank.github.io/fm1-crate/app/ (the gh-pages branch, next to the F-Droid repository).
 set -euo pipefail
 cd "$(dirname "$0")/.."; OUT=web/build/dist/js/productionExecutable
-[ -f web/src/jsMain/resources/emu/fm1_web.wasm ] || ./build-web-emu.sh
+[ -f web/src/jsMain/resources/emu/fm1_web.wasm ] && [ -f web/src/jsMain/resources/emu/lab.wasm ] || ./build-web-emu.sh
 ./gradlew :core:jsNodeTest :web:jsBrowserDistribution
 [ "${1:-}" = --push ] || { echo "Built in $OUT. Nothing was put online. Use --push for that."; exit 0; }
 W=$(mktemp -d); git clone -q --branch gh-pages --single-branch "$(git remote get-url origin)" "$W/site"

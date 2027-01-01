@@ -83,9 +83,10 @@ An update of the firmware starts with the switch as you had it. **My FM-1** says
   right, and without a viewer it looks and sounds as before. While you watch, 22 of them lose some of the MIDI notes they send themselves, and 5 fill their picture
   in as you change pages. Crate says so before it installs one. **Discover → Filters → Live screen patch available** lists them. Six more have a tested
   patch for when you pick their file yourself: firmwares with their own installer page, Melodee among them.
-- **Any other firmware: Try it.** A file of your own or a release from today has no patch on the list. On Android, **Try it** on the install screen works out
-  where the live screen goes and plays the patched firmware next to the original in Crate's emulator, on your phone. That takes about half a minute. You get the
-  switch only if it passes the same test. If not, Crate says why, and installs the firmware as it is. Such a patch was checked on your phone only.
+- **Any other firmware: Try it.** A file of your own or a release from today has no patch on the list. **Try it** on the install screen works out
+  where the live screen goes and plays the patched firmware next to the original in Crate's emulator, on your own phone or computer. That takes about half a
+  minute in the Android app and a minute or two in a browser or the desktop app. You get the switch only if it passes the same test. If not, Crate says why, and
+  installs the firmware as it is. Such a patch was checked on your device only.
 - **Some can't have one:** the official V15, firmwares that come with M-VAVE's own update loader, and the ones that fail the test. COLD NEON is one of those:
   its sound breaks up while it sends its screen. **JIANT FM** can't either: it fills its memory to the last bytes, and there is no room for the part that
   sends the screen. Crate says why on the install screen.

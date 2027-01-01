@@ -56,6 +56,11 @@ private fun InstallDialog(f: Flow) {
                         Span { B { Text(o.kind.title) }; Br(); Text(if (o.free) o.kind.about else "Doesn't go together with what is switched on.") }
                     }
                 }
+                if (!blocked && f is Flow.Confirm && f.canMake) Panel("addons") {
+                    H3 { Text("Live screen") }
+                    P { Text("Nobody has tried a live screen on this one yet. Crate can work out where it goes and try it in its own emulator, here ${if (onDesktop) "on your computer" else "in your browser"}. That takes a minute or two. Nothing is sent to your FM-1 until you install.") }
+                    Btn("Try it") { c.installer.makeScreen() }
+                }
                 if (!blocked && f is Flow.Confirm) f.noScreen?.let { Note(Problem(Severity.INFO, "no-screen", "No live screen for this one: $it. It installs as it is.")) }
                 for (p in f.problems.filter { !blocked || it.severity == Severity.BLOCK }.sortedBy { it.severity }) Note(p)
                 if (blocked) Btn("Close", kind = "main wide") { c.closeInstall() } else {

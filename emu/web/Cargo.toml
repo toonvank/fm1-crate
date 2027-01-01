@@ -1,0 +1,22 @@
+[package]
+name = "crate-lab"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+description = "FM-1 Crate's live screen patch-maker (emu/src/screen.rs) for the browser"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+fm1-core = { path = "../../build/fm1-emu/crates/fm1-core" }
+fm1-soc = { path = "../../build/fm1-emu/crates/fm1-soc" }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
+
+[workspace]

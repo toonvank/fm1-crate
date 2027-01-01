@@ -13,10 +13,10 @@ A patch of 0.6.0 is recognised on your FM-1, and Crate offers the new one.
 **Live screen is a switch on the install screen.** Under *Add to …*, on or off before you install. An update starts with the switch as you had it. *My FM-1* always
 says whether the firmware on it can get a live screen, and if not, why.
 
-**Any other firmware: Crate tries to make one itself.** A file of your own, or a release that came out today, has no patch on the list. On Android, *Try it* on the
-install screen works out where the live screen goes and then plays the patched firmware next to the original in Crate's emulator, on your phone, in about half a
-minute. You get the switch only if it is as good as the original. If not, Crate says why and installs it as it is. Nothing is sent to the FM-1 before you press
-Install, and such a patch is marked as checked on your phone only. For 43 releases that were tried before and can't have one, Crate says why at once. COLD NEON is one: its sound breaks up while it sends. JIANT FM is another:
+**Any other firmware: Crate tries to make one itself.** A file of your own, or a release that came out today, has no patch on the list. *Try it* on the
+install screen works out where the live screen goes and then plays the patched firmware next to the original in Crate's emulator, on your own phone or computer:
+about half a minute in the Android app, a minute or two in a browser or the desktop app. You get the switch only if it is as good as the original. If not, Crate
+says why and installs it as it is. Nothing is sent to the FM-1 before you press Install, and such a patch is marked as checked on your device only. For 43 releases that were tried before and can't have one, Crate says why at once. COLD NEON is one: its sound breaks up while it sends. JIANT FM is another:
 it fills its memory to the last bytes, and leaves no room for the part that sends the screen.
 
 **A file you pick yourself gets the tested patch too,** when the list has exactly that file. Melodee, FMDj and four more have their own installer page, so
