@@ -9,7 +9,7 @@ fn go(pkg: &[u8]) -> Result<String, String> {
     let u = fwsc::unpack(pkg)?; let app = u.entry("app.bin").ok_or("no app")?; let next = u.dir.iter().filter(|h| h.offset > app.offset && h.offset < u.size).map(|h| h.offset).min().unwrap_or(0);
     let used = u.raw.iter().rposition(|&b| b != 0xff).unwrap_or(0) + 1;
     let o = Options { mhz: 24, jit: false, cpu1_survives: true, ..Default::default() };
-    let mut m = Machine::from_package(pkg, None, &o)?; m.soc.usb_plug(); m.soc.periph.apply(&Action::Adc { ch: 4, value: 850 });
+    let mut m = Machine::from_package(pkg, None, &o)?; if let Ok(p) = std::env::var("FLASH_FROM") { let nor = std::fs::read(p).expect("FLASH_FROM"); let n = nor.len().min(m.soc.flash.mem.len()); m.soc.flash.mem[0x93000..n].copy_from_slice(&nor[0x93000..n]); } m.soc.usb_plug(); m.soc.periph.apply(&Action::Adc { ch: 4, value: 850 });
     fm1_core::SLOW.store(true, std::sync::atomic::Ordering::Relaxed);
     let t = std::time::Instant::now(); let mut err = None;
     let mut step = 0;

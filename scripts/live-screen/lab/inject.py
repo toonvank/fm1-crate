@@ -163,8 +163,12 @@ def main(src,dst,info,stub):
         cfg=u32(X,blk+8); end=blk+cfg
         if name(X[blk:blk+32]) not in ('cfg','EXT_RESERVED'): raise No('no cfg after the area')
         # (No room, as in JIANT FM: a block more for the application, with its storage (VM) beginning a block later, runs and shows its screen. But the
-        # update loaders of 2026 that such firmwares bring write the flash up to 0x93000 whatever the package's length, so the block never arrives.
-        # Tried 2026-12-31. What would do: 1.2 kB left free at the end of app.bin, by whoever builds the firmware.)
+        # update loaders of 2026 write the flash up to 0x93000 whatever the package's length, so the block never arrives: JIANT's own, and KMEN's
+        # with JIANT's image as well. LOOM-8's, built for 0x97000, takes no other package than its own shape.
+        # Nor behind the code files JIANT's loader writes beyond the image and JIANT runs where they lie (c2.bin at 0xC8000, bt.bin at 0xEA000, inside
+        # the limits it sets for code): the loader takes c2.bin up to 0x8000 and bt.bin up to 0x12000, which leaves 192 and 20 bytes. With the 420
+        # that are free at the end of its app.bin: 632 in three places, for a sender of 1076 in one.
+        # Tried 2026-12-31. What would do: 1.2 kB left free at the end of app.bin, by whoever builds the firmware; JIANT FM has 420 there.)
         if area+end+grow>len(fl) or any(b!=0xff for b in fl[area+end:area+end+grow]): raise No('no room')
         X[a0+an+grow:end+grow]=X[a0+an:end]; X[a0+an:a0+an+grow]=b'\xff'*grow
         for o,nm in heads:

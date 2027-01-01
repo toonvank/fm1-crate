@@ -87,8 +87,18 @@ Never send remote-control messages. Check identity and use `Installer.inspect` t
   the original in the emulator (`first.py` has the rules; `second.py` for firmwares that never play the same twice) and writes both files.
   Nothing is committed or pushed. The lab is outside the repository, because it fills with other people's firmwares.
   Rebuild the sender with `bash scripts/live-screen/build.sh live.bin`: another sender means every patch is made and tested again.
-- **Try it** (`ScreenLab`, Android only): for a firmware that is not on the list, `emu/src/screen.rs` does the same on the phone: `recipe`, then
+- **The whole way** (`lab/e2e.py LIST WORKERS`, hours for all): each patched package installed on an emulated FM-1 through the firmware's own update
+  code and loader, its screen asked for, the original put back. Then `lab/why.py WORKERS` for the ones that did not come out clean: it repeats the
+  step with the original, or asks longer with more keys, and says which are left. Those are the patch's. Of the first 293, 11 were not clean and
+  none was left: four firmwares do the same without a patch, six paint only on keys the first run does not press, one never repaints.
+  A firmware that keeps code beyond its image (JIANT FM: files its own loader writes) boots without it from a package: `FLASH_FROM=file.nor`
+  gives the lab's tools the flash of a real install.
+- **Try it** (`ScreenLab`): for a firmware that is not on the list, `emu/src/screen.rs` does the same on the device: `recipe`, then
   `check`, which is `first.py`'s rules again and must never be more lenient. Such a patch is marked as checked on that device only.
+  Android runs it through JNI (`PhoneLab`), three emulators at a time. The web and desktop versions run the same file as WebAssembly in workers
+  (`emu/web`, `emu/lab.js`, `WebLab`): three at a time for `check` with four cores or more (`lab_piece`, then `lab_judge`), else one after the
+  other (`lab_check`). Same answers either way, two to three times as long as native. `node scripts/lab-test.mjs` runs that build from a shell
+  (`check`, `pieces`), to compare it with `cargo run --example screen`; `scripts/lab-smoke.py` presses the buttons in a real browser.
 - Two that can't have one, and why, so that nobody tries the same again: `lab/inject.py` at "no room" (JIANT FM), `lab/first.py` at the dropouts (COLD NEON).
 - Keep the original, boot area, product markers and loader intact. Record the patched hash, compare updates by `releaseSha`, and resume
   using the same cached bytes. Direct switching and live screen patches still need a hardware test.
@@ -157,6 +167,9 @@ Its key is in `~/.config/fm1-crate/fdroid` and is another one than the APK's. Ne
   for the two-write path, `--preview /path/to/firmware.fwsc` to run a muted preview and `--mirror /path/to/session` to compare with `stream.syx`
   and `screen.bin` from an emulator session. Add `--kmen original.fwsc tested.fwsc` for the viewer prompt, consent, changed device, recording,
   cached package and automatic reopening tests. `--shots /path/to/folder` captures the UI.
+- `python3 scripts/lab-smoke.py --chrome /path/to/chrome --yes original.fwsc tested.fwsc --no file.fwsc FM-1_909 "no room" --listed original.fwsc tested.fwsc`
+  checks the live screen switch on the install dialog: **Try it** makes the very package the list has (and stops when cancelled, is kept over a
+  reload), a firmware without room is refused with its reason, and a listed patch is off until switched on. `--cores 2` takes the path for small computers.
 - `node --test scripts/tap-test.mjs` checks sample continuity in the web and desktop audio worklet.
 - A page cannot reach GitHub's downloads or the hub's accounts, so it uses the hub's copies and has no sign-in.
 

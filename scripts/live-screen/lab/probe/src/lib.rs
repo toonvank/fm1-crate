@@ -7,6 +7,7 @@ impl Unit {
     pub fn at(pkg: &[u8], mhz: u64) -> Result<Unit, String> {
         let o = Options { mhz, jit: true, cpu1_survives: true, ..Default::default() };
         let mut m = Machine::from_package(pkg, None, &o)?;
+        beyond(&mut m);
         m.soc.usb_plug();
         m.soc.periph.apply(&Action::Adc { ch: 4, value: 850 });
         Ok(Unit { m })
@@ -15,6 +16,7 @@ impl Unit {
     pub fn at_khz(pkg: &[u8], khz: u64) -> Result<Unit, String> {
         let o = Options { mhz: 240, jit: true, cpu1_survives: true, ..Default::default() };
         let mut m = Machine::from_package(pkg, None, &o)?;
+        beyond(&mut m);
         m.soc.periph.hz = khz * 1000 * m.soc.periph.cycle_ticks;
         m.soc.usb_plug();
         m.soc.periph.apply(&Action::Adc { ch: 4, value: 850 });
@@ -30,6 +32,15 @@ impl Unit {
     pub fn send(&mut self, b: &[u8]) { self.m.soc.usb.midi_send(b); }
     pub fn take(&mut self) -> Vec<Vec<u8>> { self.m.soc.usb.midi_take() }
     pub fn fb(&self) -> &[u16] { &self.m.soc.lcd.fb[..240 * 240] }
+}
+
+/// FLASH_FROM: a flash file as an update loader left it. What it has beyond the image (code files of the firmware's own, its storage) goes into this one,
+/// which begins with the image alone.
+pub fn beyond(m: &mut Machine) {
+    if let Ok(p) = std::env::var("FLASH_FROM") {
+        let nor = std::fs::read(p).expect("FLASH_FROM"); let n = nor.len().min(m.soc.flash.mem.len());
+        m.soc.flash.mem[0x93000..n].copy_from_slice(&nor[0x93000..n]);
+    }
 }
 
 pub fn frame(cmd: u8, body: &[u8]) -> Vec<u8> {
