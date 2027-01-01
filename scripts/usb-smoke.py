@@ -49,7 +49,7 @@ CanvasRenderingContext2D.prototype.putImageData = function(d, ...at) {
     if (this.canvas.closest('.mirror')) window.drawn = d.data.slice();
     return put.call(this, d, ...at);
 };
-window.stats = {other:0, off:0, writes:[], errors:[], checks:0, upgrades:0, open:[], asked:{66:0, 70:0, 76:0}, notes:[], late:[]};
+window.stats = {other:0, off:0, writes:[], errors:[], checks:0, upgrades:0, open:[], permits:[], sounds:[0, 0], asked:{66:0, 70:0, 76:0}, notes:[], late:[]};
 const stats = window.stats;
 function port(id, name) {
     const ears = new Set(); let open = false;
@@ -112,6 +112,14 @@ function answer(data) {
     } else if (m[2] === 49) {
         stats.open.push(identity);
         if (window.fm1Open) receive(frame(49,[70,77,67,49,1,7,0,1,0,2,0,0,16,0,...Array(33).fill(0)]));
+    } else if (m[2] === 50) {
+        // FM1 Open takes an update only after this, and only the one it was asked about: body[6..] is the package's SHA-256
+        stats.permits.push(identity);
+        if (window.fm1Open) receive(frame(50,[window.noPermit ? 1 : 0]));
+    } else if (m[2] === 33 || m[2] === 34) {
+        // the official V15: room for its sounds, and the sounds
+        stats.sounds[m[2] - 33]++;
+        if (identity === "FM-1_015") receive(frame(0,[0]));
     } else if (m[2] === 80 && b[0] === 2) {
         if (!speaks()) play();
     } else if (m[2] === 80 && b[0] === 0) stats.off++;
@@ -164,8 +172,9 @@ def main(args):
     if args.kmen:
         original, tested = [p.read_bytes() for p in args.kmen]
         sha = "69cb5eb5ea1325f9f7e84b7d43abd13d8fac598d19248c701d3459921882e93a"
-        result = "4c9ff23f2551354cb9c6032882e33a640b3eb0f150fe2dfd1dc9d78eff636d20"
-        assert hashlib.sha256(original).hexdigest() == sha and hashlib.sha256(tested).hexdigest() == result
+        result = hashlib.sha256(tested).hexdigest()
+        listed = [l.split() for l in (ROOT / "live-screen/patches.txt").read_text().splitlines()]
+        assert hashlib.sha256(original).hexdigest() == sha and any(l[:1] == ["kmen"] and l[3:5] == [sha, result] and len(l) > 6 for l in listed), "not KMEN and its tested patch"
         catalog["firmwares"].append(dict(id="kmen", name="KMEN", product="FM-1_236900", devices=["m-vave-fm-1"],
             author="spiralshawty", kind="groove", color="#ACFF00", fmhub={"data": {"image": "docs/card.png"}},
             version="1.0-1.13", chip="new", pkg="fw/kmen.fwsc", size=len(original), sha256=sha, repo="oliverstej-ux/kmen-fm1", asset="942276279"))
@@ -395,20 +404,33 @@ def main(args):
                 assert page.evaluate("stats.open") == []
                 page.evaluate("() => { window.fm1Open = true; stats.writes = []; attach('FM-1', 'FM-1_8000014'); }")
                 wait("USB · FM-1_8000014")
+                # FM1 Open makes way for the official V15 only, when asked as M-VAVE's own page asks. If it says no, nothing is written.
+                page.evaluate("window.noPermit = true")
                 choose()
-                page.get_by_text("open.m-vave.com/fm1-workbench", exact=False).wait_for()
+                page.get_by_text("M-VAVE's FM1 Open", exact=False).first.wait_for()
                 if args.shots:
                     page.screenshot(path=args.shots / "fm1-open.png")
-                assert button("Install both steps").count() == 0 and button("Install").count() == 0
+                button("Install both steps").click()
+                page.get_by_text("did not let V15 on", exact=False).wait_for(timeout=30000)
+                page.get_by_text("open.m-vave.com/fm1-workbench", exact=False).first.wait_for()
+                assert page.evaluate("stats.writes") == [] and page.evaluate("stats.upgrades") == 4 and page.evaluate("stats.permits") == ["FM-1_8000014"]
                 button("Close").click()
-                page.evaluate("() => { window.fm1Open = false; attach('FM-1', 'FM-1_8000500'); }")
+                # It says yes: V15, V15's own sounds back (FM1 Open keeps other things in their place), then the firmware.
+                page.evaluate("window.noPermit = false")
+                choose()
+                button("Install both steps").click()
+                button("Done").wait_for(timeout=60000)
+                button("Done").click()
+                assert page.evaluate("stats.writes") == ["FM-1_015", "FM-1_910"] and page.evaluate("stats.upgrades") == 8
+                assert page.evaluate("stats.permits") == ["FM-1_8000014"] * 2 and page.evaluate("stats.sounds") == [4, 32], page.evaluate("[stats.permits, stats.sounds]")
+                page.evaluate("() => { window.fm1Open = false; stats.writes = []; attach('FM-1', 'FM-1_8000500'); }")
                 wait("USB · FM-1_8000500")
                 choose()
                 button("Install both steps").click()
                 button("Done").wait_for(timeout=45000)
                 button("Done").click()
-                assert page.evaluate("stats.writes") == ["FM-1_015", "FM-1_910"] and page.evaluate("stats.upgrades") == 8
-                assert set(page.evaluate("stats.open")) == {"FM-1_8000014", "FM-1_8000500"}
+                assert page.evaluate("stats.writes") == ["FM-1_015", "FM-1_910"] and page.evaluate("stats.upgrades") == 12
+                assert set(page.evaluate("stats.open")) == {"FM-1_8000014", "FM-1_8000500"} and page.evaluate("stats.sounds") == [4, 32]
                 target[2000:2016] = b"FELUCCA-LOADER-1"
                 encoded = [base64.b64encode(f).decode() for f in (args.stock.read_bytes(), target)]
                 for refuses, files, becomes in ((False, encoded[1:], ["FM-1_910"]), (True, encoded, ["FM-1_015", "FM-1_910"])):
@@ -420,7 +442,7 @@ def main(args):
                     button("Done").click()
                     assert page.evaluate("stats.writes") == becomes
                 print("Felucca's loader: one write straight over another firmware; when that is refused, by way of V15", flush=True)
-                print("FM1 Open: sent to M-VAVE's page, nothing written. Another firmware with such a code: switched by way of V15", flush=True)
+                print("FM1 Open: refused, nothing written; allowed, V15 with its sounds, then the firmware. Another firmware with such a code: by way of V15, sounds left alone", flush=True)
             if args.kmen:
                 # Exercise the viewer even if the package was installed outside Crate.
                 stream, screen = next(((data, pixels) for _, data, pixels in shows if data.startswith(b"\xf0\x7dLW")),
@@ -463,12 +485,14 @@ def main(args):
                 # The on-install choice is optional and reversible, also when the package is cached.
                 page.evaluate("location.hash = '#/fw/kmen'")
                 button("Install").click()
-                button("Add live screen").wait_for()
+                button("Install on my FM-1").wait_for()
+                switch = page.locator("dialog.install input[type=checkbox]")
+                assert switch.count() == 1 and not switch.is_checked()
+                switch.check()
+                button("Install with live screen").wait_for()
                 if args.shots:
                     page.locator("dialog.install").screenshot(path=args.shots / "add-live.png")
-                button("Add live screen").click()
-                patch.wait_for()
-                button("Use original firmware").click()
+                switch.uncheck()
                 button("Install on my FM-1").wait_for()
                 button("Not now").click()
                 page.evaluate("location.hash = '#/unit'")
@@ -500,8 +524,11 @@ def main(args):
                 button("Stop mirroring").click()
                 page.evaluate("window.display = ''")
                 button("Show live screen").click()
-                page.locator(".usb-screen").get_by_text("No screen data yet.", exact=False).wait_for()
+                # A patched firmware says nothing until it paints: Crate waits for that (two minutes), and never offers the patch again.
+                page.locator(".usb-screen").get_by_text("Waiting for a redraw.", exact=False).wait_for()
+                page.wait_for_timeout(6000)
                 assert not patch.count() and page.evaluate("stats.upgrades") == 2
+                assert page.locator(".usb-screen").get_by_text("Waiting for a redraw.", exact=False).count() == 1
                 print("KMEN: tested bytes transferred, one write, automatically mirroring, no repeat prompt", flush=True)
             if args.preview:
                 with page.expect_file_chooser() as pick:
