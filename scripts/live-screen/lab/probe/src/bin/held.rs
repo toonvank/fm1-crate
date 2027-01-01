@@ -2,7 +2,9 @@
 //! so a firmware that paints without pause gets less done while it is watched, the more the slower the computer asks (FM1_IN_PER_MS: 12 is an idle
 //! port, 1 a poor one). Both are asked as a viewer asks and played the same, two ways, eight seconds each: how many transfers to the display each
 //! made, how many bytes, how loud it was, how often its sound ran dry.
-//! CLOCKS=1: the original on two more clocks (238 and 236 MHz) as well: how much its loudness changes by a harmless change of timing alone.
+//! CLOCKS=N: the original on N more clocks as well (75 kHz less each time, as second.py does): how much its loudness changes by a harmless change
+//! of timing alone. UNASKED=1: nobody asks, so this is the patched firmware without a viewer against the original, played longer and harder than
+//! livetest plays them.
 use fm1_soc::Action;
 use probe::Unit;
 
@@ -22,12 +24,13 @@ fn play(u: &mut Unit, i: u64, poke: bool) {
 
 struct Got { xfers: usize, bytes: u64, rms: f64, late: f64, starved: u64, msgs: usize }
 
-fn one(pkg: &[u8], poke: bool, mhz: u64) -> Result<Got, String> {
-    let mut u = Unit::at(pkg, mhz)?;
+fn one(pkg: &[u8], poke: bool, khz: u64) -> Result<Got, String> {
+    let asks = std::env::var("UNASKED").is_err();
+    let mut u = Unit::at_khz(pkg, khz)?;
     u.run(2000)?; u.take(); u.m.soc.lcd_log.clear();
     let (s0, mut e, mut n, mut e2, mut n2, mut msgs) = (u.m.soc.refill.starved, 0f64, 0u64, 0f64, 0u64, 0);
     for i in 0..160u64 {
-        if i % 2 == 0 { u.send(&ASK); }
+        if i % 2 == 0 && asks { u.send(&ASK); }
         play(&mut u, i, poke);
         let end = u.ms() + 50;
         while u.ms() < end {
@@ -43,13 +46,14 @@ fn one(pkg: &[u8], poke: bool, mhz: u64) -> Result<Got, String> {
 fn go(o: &[u8], p: &[u8]) -> Result<String, String> {
     let mut out = String::new();
     for (name, poke) in [("play", false), ("poke", true)] {
-        let (a, b) = (one(o, poke, 240)?, one(p, poke, 240).map_err(|e| "patched: ".to_string() + &e)?);
+        let (a, b) = (one(o, poke, 240_000)?, one(p, poke, 240_000).map_err(|e| "patched: ".to_string() + &e)?);
         out += &format!(",\"{name}\":{{\"xfers\":[{},{}],\"bytes\":[{},{}],\"rms\":[{:.0},{:.0}],\"late\":[{:.0},{:.0}],\"starved\":[{},{}],\"msgs\":{}}}",
                         a.xfers, b.xfers, a.bytes, b.bytes, a.rms, b.rms, a.late, b.late, a.starved, b.starved, b.msgs);
-        if std::env::var("CLOCKS").is_ok() {
-            let c: Vec<Got> = [238, 236].iter().map(|m| one(o, poke, *m)).collect::<Result<_, _>>()?;
+        if let Some(n) = std::env::var("CLOCKS").ok().and_then(|v| v.parse::<u64>().ok()) {
+            let c: Vec<Got> = (1..=n).map(|k| one(o, poke, 240_000 - 75 * k)).collect::<Result<_, _>>()?;
+            let list = |f: &dyn Fn(&Got) -> f64| c.iter().map(|g| format!("{:.0}", f(g))).collect::<Vec<_>>().join(",");
             out.pop();
-            out += &format!(",\"clocks\":{{\"rms\":[{:.0},{:.0}],\"late\":[{:.0},{:.0}],\"xfers\":[{},{}]}}}}", c[0].rms, c[1].rms, c[0].late, c[1].late, c[0].xfers, c[1].xfers);
+            out += &format!(",\"clocks\":{{\"rms\":[{}],\"late\":[{}],\"xfers\":[{}]}}}}", list(&|g| g.rms), list(&|g| g.late), list(&|g| g.xfers as f64));
         }
     }
     Ok(out)
