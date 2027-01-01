@@ -491,7 +491,9 @@ def main(args):
                 switch.check()
                 button("Install with live screen").wait_for()
                 if args.shots:
+                    page.set_viewport_size({"width": 1280, "height": 1200})          # the whole dialog, down to its button
                     page.locator("dialog.install").screenshot(path=args.shots / "add-live.png")
+                    page.set_viewport_size({"width": 1280, "height": 720})
                 switch.uncheck()
                 button("Install on my FM-1").wait_for()
                 button("Not now").click()

@@ -167,6 +167,9 @@ Its key is in `~/.config/fm1-crate/fdroid` and is another one than the APK's. Ne
   for the two-write path, `--preview /path/to/firmware.fwsc` to run a muted preview and `--mirror /path/to/session` to compare with `stream.syx`
   and `screen.bin` from an emulator session. Add `--kmen original.fwsc tested.fwsc` for the viewer prompt, consent, changed device, recording,
   cached package and automatic reopening tests. `--shots /path/to/folder` captures the UI.
+- `python3 -I scripts/live-screen/lab/session.py patched.fwsc DIR quiet` records such a session from a patched firmware in the emulator: what it
+  sends a viewer, and its display once all of that has arrived. `docs/screenshots/patch.webp` is `add-live.png` beside `after-patch.png` from
+  `usb-smoke.py --kmen … --kmen-card card.png --mirror DIR --shots …` with KMEN's session: the dialog is Crate's, the picture is what patched KMEN sent.
 - `python3 scripts/lab-smoke.py --chrome /path/to/chrome --yes original.fwsc tested.fwsc --no file.fwsc FM-1_909 "no room" --listed original.fwsc tested.fwsc`
   checks the live screen switch on the install dialog: **Try it** makes the very package the list has (and stops when cancelled, is kept over a
   reload), a firmware without room is refused with its reason, and a listed patch is off until switched on. `--cores 2` takes the path for small computers.

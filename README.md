@@ -72,7 +72,7 @@ Crate reads [fm1-base](https://github.com/tidelands/fm1-base)'s mirror and both 
 
 ### Add live screen (experimental)
 
-<img src="docs/screenshots/patch.webp" width="100%" alt="Left: Crate asks before it patches KMEN. Right: KMEN's display, live after the patch">
+<img src="docs/screenshots/patch.webp" width="100%" alt="Left: installing KMEN with Live screen switched on. Right: KMEN's display, live in Crate afterwards">
 
 *[KMEN](https://github.com/oliverstej-ux/kmen-fm1) by spiralshawty, MPL-2.0. Recorded with a simulated FM-1; the picture is what the patched firmware sends in an emulator.*
 
